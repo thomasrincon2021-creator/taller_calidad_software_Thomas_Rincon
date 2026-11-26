@@ -1,5 +1,6 @@
 package com.nowstyle.taller_calidad_backend.model;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 
 @Entity
@@ -15,8 +16,12 @@ public class Usuario {
     @Column(name = "usuario")
     private String nombreUsuario;
 
+    @Column(name = "nombre_completo", length = 100)
+    private String nombreCompleto;
+
     private String email;
     private String telefono;
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String password;
 
     private Boolean cuponPrimeraCompra = false;
@@ -91,6 +96,9 @@ public class Usuario {
     public void setUsuario(String usuario) {
         this.nombreUsuario = usuario;
     }
+
+    public String getNombreCompleto() { return nombreCompleto; }
+    public void setNombreCompleto(String nombreCompleto) { this.nombreCompleto = nombreCompleto; }
 
     public String getEmail() {
         return email;

@@ -12,6 +12,9 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.Map;
+import com.nowstyle.taller_calidad_backend.config.AuthorizationInterceptor;
+import com.nowstyle.taller_calidad_backend.service.AuthSessionService;
+import com.nowstyle.taller_calidad_backend.service.ActividadService;
 
 @RestController
 @RequestMapping("/api/pedidos")
@@ -23,6 +26,8 @@ public class PedidoController {
 
     @Autowired
     private MensajePedidoRepository mensajePedidoRepository;
+
+    @Autowired(required = false) private ActividadService actividadService;
 
     // Obtener todos los pedidos (para ADMIN / EMPLEADO)
     @GetMapping
@@ -111,19 +116,9 @@ public class PedidoController {
                     ).trim()
                     : null;
 
-            String autorEmail =
-                datos.get("autorEmail") != null
-                    ? String.valueOf(
-                        datos.get("autorEmail")
-                    ).trim()
-                    : "";
-
-            String rolAutor =
-                datos.get("rolAutor") != null
-                    ? String.valueOf(
-                        datos.get("rolAutor")
-                    ).trim()
-                    : "CLIENTE";
+            AuthSessionService.Session session=(AuthSessionService.Session) request.getAttribute(AuthorizationInterceptor.SESSION);
+            String autorEmail=session.email();
+            String rolAutor=session.role();
 
             boolean tieneTexto =
                 !mensajeTexto.isEmpty();
@@ -154,9 +149,9 @@ public class PedidoController {
                 tieneImagen ? imagen : null
             );
 
-            return ResponseEntity.ok(
-                mensajePedidoRepository.save(mensaje)
-            );
+            MensajePedido guardado = mensajePedidoRepository.save(mensaje);
+            if (actividadService != null) actividadService.registrar("ESCRIBIÓ EN EL CHAT", "PEDIDO", pedidoId, autorEmail);
+            return ResponseEntity.ok(guardado);
 
         } catch (Exception e) {
 
@@ -191,10 +186,14 @@ public class PedidoController {
                     );
                 }
 
-                pedido.setEstado(
-                    estado.toUpperCase()
-                );
+                estado=estado.toUpperCase();
+                if (java.util.Set.of("APROBADO", "PENDIENTE", "RECHAZADO", "PAGADO", "CANCELADO", "APROBADO_SIMULADO", "RECHAZADO_SIMULADO").contains(estado)) {
+                    return ResponseEntity.badRequest().body("El estado de pago solo puede cambiar tras confirmación de Mercado Pago.");
+                }
 
+                String estadoAnterior = pedido.getEstado();
+                pedido.setEstado(estado);
+                if (actividadService != null) actividadService.registrar("ACTUALIZÓ PEDIDO", "PEDIDO", pedidoId, estadoAnterior + " → " + estado);
                 return ResponseEntity.ok(
                     pedidoRepository.save(pedido)
                 );

@@ -22,6 +22,13 @@ public class Pedido {
     private String usuarioEmail;
     private String direccionEnvio;
     private String ciudadEnvio;
+    private String departamentoEnvio;
+    private String nombreDestinatario;
+    private String telefonoEnvio;
+    private String documentoEnvio;
+    private String barrioEnvio;
+    private String indicacionesEnvio;
+    private String tipoEnvio;
 
     private Double subtotal;
     private Double descuento;
@@ -30,6 +37,7 @@ public class Pedido {
 
     private String estado = "PENDIENTE";
     private String mercadoPagoId;
+    private String modoPago;
 
     private LocalDateTime fecha =
             LocalDateTime.now(ZoneId.of("America/Bogota"));

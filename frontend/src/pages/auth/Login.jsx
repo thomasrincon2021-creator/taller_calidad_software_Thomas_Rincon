@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import '../../App.css';
 
 export default function Login() {
@@ -8,6 +8,7 @@ export default function Login() {
   const [mostrarPassword, setMostrarPassword] = useState(false);
   const [error, setError] = useState('');
   const navigate = useNavigate();
+  const location = useLocation();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -29,11 +30,14 @@ export default function Login() {
         const usuarioLogueado = await response.json();
         
         // 1. Limpiar rastro de sesiones previas
+        const favoritosGuardados = localStorage.getItem('nowstyle_favoritos');
         localStorage.clear();
+        if (favoritosGuardados) localStorage.setItem('nowstyle_favoritos', favoritosGuardados);
 
         // 2. Mapear exacto con los nombres de atributo de la entidad Usuario (Java)
         localStorage.setItem('usuarioRol', usuarioLogueado.rol || 'CLIENTE');
-        localStorage.setItem('usuarioNombre', usuarioLogueado.usuario || usuarioLogueado.email || 'Usuario');
+        localStorage.setItem('authToken', usuarioLogueado.token);
+        localStorage.setItem('usuarioNombre', usuarioLogueado.nombreCompleto || usuarioLogueado.usuario || usuarioLogueado.email || 'Usuario');
         localStorage.setItem('usuarioEmail', usuarioLogueado.email || identificador);
         localStorage.setItem('usuarioTelefono', usuarioLogueado.telefono || 'No registrado');
         localStorage.setItem('usuarioCuponPrimeraCompra', String(usuarioLogueado.cuponPrimeraCompra === true));
@@ -48,7 +52,9 @@ export default function Login() {
         }
 
         // 3. Redirigir al catálogo
-        navigate('/catalogo');
+        navigate('/catalogo', {
+          state: { mostrarPromoPrimeraCompra: usuarioLogueado.cuponPrimeraCompra === true }
+        });
       } else {
         const errorMsg = await response.text();
         setError(errorMsg || 'Credenciales incorrectas.');
@@ -70,9 +76,9 @@ export default function Login() {
           <p className="auth-subtitle">Inicia sesión en tu cuenta</p>
         </div>
 
-        {error && (
+        {(error || location.state?.mensaje) && (
           <div style={{ backgroundColor: '#7f1d1d', color: '#fca5a5', padding: '0.75rem', borderRadius: '0.5rem', marginBottom: '1rem', fontSize: '0.8rem', textAlign: 'center' }}>
-            {error}
+            {error || location.state.mensaje}
           </div>
         )}
 

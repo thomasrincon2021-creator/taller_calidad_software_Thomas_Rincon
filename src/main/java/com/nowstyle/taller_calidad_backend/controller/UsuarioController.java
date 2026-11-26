@@ -3,14 +3,21 @@ package com.nowstyle.taller_calidad_backend.controller;
 import com.nowstyle.taller_calidad_backend.model.Usuario;
 import com.nowstyle.taller_calidad_backend.repository.UsuarioRepository;
 import com.nowstyle.taller_calidad_backend.service.EmailService;
+import com.nowstyle.taller_calidad_backend.service.ActividadService;
+import com.nowstyle.taller_calidad_backend.service.AuthSessionService;
+import com.nowstyle.taller_calidad_backend.dto.UsuarioResponseDTO;
+import com.nowstyle.taller_calidad_backend.dto.LoginResponseDTO;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
+import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.LinkedHashMap;
 
 @RestController
 @RequestMapping("/api/usuarios")
@@ -39,6 +46,19 @@ public class UsuarioController {
     @Autowired
     private EmailService emailService;
 
+    @Autowired(required = false)
+    private ActividadService actividadService;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    @Autowired private AuthSessionService authSessionService;
+
+    private UsuarioResponseDTO usuarioSeguro(Usuario u) { return UsuarioResponseDTO.from(u); }
+    private void registrarActividad(String accion, Long id, String detalle) {
+        if (actividadService != null) actividadService.registrar(accion, "USUARIO", id, detalle);
+    }
+
     // =========================================================
     // OBTENER TODOS LOS USUARIOS
     // =========================================================
@@ -46,9 +66,7 @@ public class UsuarioController {
     @GetMapping
     public ResponseEntity<?> obtenerTodosLosUsuarios() {
 
-        List<Usuario> usuarios = usuarioRepository.findAll();
-
-        return ResponseEntity.ok(usuarios);
+        return ResponseEntity.ok(usuarioRepository.findAll().stream().map(this::usuarioSeguro).toList());
     }
 
     // =========================================================
@@ -67,7 +85,7 @@ public class UsuarioController {
                     .body(USUARIO_NO_ENCONTRADO);
         }
 
-        return ResponseEntity.ok(usuarioOpt.get());
+        return ResponseEntity.ok(usuarioSeguro(usuarioOpt.get()));
     }
 
     // =========================================================
@@ -157,9 +175,16 @@ public class UsuarioController {
         }
 
         // Enviar código
-        emailService.enviarCodigoRegistro(
-                usuario.getEmail()
-        );
+        try {
+            emailService.enviarCodigoRegistro(
+                    usuario.getEmail()
+            );
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(503)
+                    .body(
+                        "No se pudo enviar el código. Revisa las credenciales SMTP del backend."
+                    );
+        }
 
         return ResponseEntity.ok(
                 "Código enviado al correo electrónico."
@@ -281,6 +306,11 @@ public class UsuarioController {
             nuevoUsuario.setUsuario(
                     userData.get("usuario")
             );
+            String nombreCompleto = userData.get("nombreCompleto");
+            if (nombreCompleto == null || nombreCompleto.trim().length() < 5 || nombreCompleto.trim().length() > 100) {
+                return ResponseEntity.badRequest().body("Ingresa tu nombre completo.");
+            }
+            nuevoUsuario.setNombreCompleto(nombreCompleto.trim());
 
             nuevoUsuario.setEmail(email);
 
@@ -289,7 +319,7 @@ public class UsuarioController {
             );
 
             nuevoUsuario.setPassword(
-                    userData.get("password")
+                    passwordEncoder.encode(userData.get("password"))
             );
 
             nuevoUsuario.setCuponPrimeraCompra(true);
@@ -303,7 +333,7 @@ public class UsuarioController {
             Usuario guardado =
                     usuarioRepository.save(nuevoUsuario);
 
-            return ResponseEntity.ok(guardado);
+            return ResponseEntity.ok(usuarioSeguro(guardado));
         }
 
         return ResponseEntity.status(400)
@@ -338,12 +368,13 @@ public class UsuarioController {
 
             Usuario usuario = usuarioOpt.get();
 
-            // Verificar contraseña
-            if (
-                usuario.getPassword().equals(
-                    loginRequest.getPassword()
-                )
-            ) {
+            String passwordGuardada = usuario.getPassword();
+            String passwordIngresada = loginRequest.getPassword();
+            boolean passwordCorrecta = passwordGuardada != null
+                && passwordIngresada != null
+                && passwordEncoder.matches(passwordIngresada, passwordGuardada);
+
+            if (passwordCorrecta) {
 
                 // Verificar estado
                 if (
@@ -357,7 +388,9 @@ public class UsuarioController {
                             );
                 }
 
-                return ResponseEntity.ok(usuario);
+                return ResponseEntity.ok(new LoginResponseDTO(usuario.getId(), usuario.getUsuario(),
+                        usuario.getEmail(), usuario.getTelefono(), usuario.getRol(), usuario.getActivo(),
+                        usuario.getCuponPrimeraCompra(), usuario.getFoto(), authSessionService.create(usuario)));
             }
         }
 
@@ -365,6 +398,13 @@ public class UsuarioController {
                 .body(
                     "Credenciales incorrectas (Usuario o contraseña inválidos)."
                 );
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<?> cerrarSesion(HttpServletRequest request) {
+        String authorization=request.getHeader("Authorization");
+        if (authorization!=null && authorization.startsWith("Bearer ")) authSessionService.revoke(authorization.substring(7));
+        return ResponseEntity.noContent().build();
     }
 
     // =========================================================
@@ -468,7 +508,7 @@ public class UsuarioController {
 
         Usuario usuario = usuarioOpt.get();
 
-        usuario.setPassword(nuevaPassword);
+        usuario.setPassword(passwordEncoder.encode(nuevaPassword));
 
         usuarioRepository.save(usuario);
 
@@ -541,7 +581,9 @@ public class UsuarioController {
         Usuario guardado =
                 usuarioRepository.save(usuario);
 
-        return ResponseEntity.ok(guardado);
+        registrarActividad("ACTUALIZÓ PERFIL", guardado.getId(), guardado.getEmail());
+
+        return ResponseEntity.ok(usuarioSeguro(guardado));
     }
 
     // =========================================================
@@ -574,13 +616,15 @@ public class UsuarioController {
         }
 
         Usuario usuario = usuarioOpt.get();
-
+        Boolean estadoAnterior = usuario.getActivo();
         usuario.setActivo(activo);
 
         Usuario guardado =
                 usuarioRepository.save(usuario);
 
-        return ResponseEntity.ok(guardado);
+        registrarActividad("CAMBIÓ ESTADO", guardado.getId(), estadoAnterior + " → " + activo + " · " + guardado.getEmail());
+
+        return ResponseEntity.ok(usuarioSeguro(guardado));
     }
 
     // =========================================================
@@ -616,22 +660,25 @@ public class UsuarioController {
         if (
             !nuevoRol.equals(ROL_CLIENTE) &&
             !nuevoRol.equals("EMPLEADO") &&
+            !nuevoRol.equals("JEFE") &&
             !nuevoRol.equals("ADMIN")
         ) {
 
             return ResponseEntity.badRequest()
                     .body(
-                        "Rol inválido. Usa CLIENTE, EMPLEADO o ADMIN."
+                        "Rol inválido. Usa CLIENTE, EMPLEADO, JEFE o ADMIN."
                     );
         }
 
         Usuario usuario = usuarioOpt.get();
-
+        String rolAnterior = usuario.getRol();
         usuario.setRol(nuevoRol);
 
         Usuario guardado =
                 usuarioRepository.save(usuario);
 
-        return ResponseEntity.ok(guardado);
+        registrarActividad("CAMBIÓ ROL", guardado.getId(), rolAnterior + " → " + nuevoRol + " · " + guardado.getEmail());
+
+        return ResponseEntity.ok(usuarioSeguro(guardado));
     }
 }

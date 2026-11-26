@@ -21,6 +21,37 @@ export default function Catalogo() {
     const [filtrosAbiertos, setFiltrosAbiertos] = useState(false);
     const [perfilAbierto, setPerfilAbierto] = useState(false);
     const [editandoPerfil, setEditandoPerfil] = useState(false);
+    const [favoritos, setFavoritos] = useState(() => {
+        try {
+            const guardados = JSON.parse(localStorage.getItem('nowstyle_favoritos') || '[]');
+            return Array.isArray(guardados) ? guardados.map(String) : [];
+        } catch {
+            return [];
+        }
+    });
+    const [mostrarSoloFavoritos, setMostrarSoloFavoritos] = useState(false);
+    const [favoritosListos, setFavoritosListos] = useState(false);
+    const [resumenResenas, setResumenResenas] = useState({});
+    const [productoResenas, setProductoResenas] = useState(null);
+    const [listaResenas, setListaResenas] = useState([]);
+    const [pedidosParaResena, setPedidosParaResena] = useState([]);
+    const [pedidoResena, setPedidoResena] = useState('');
+    const [calificacionResena, setCalificacionResena] = useState(5);
+    const [comentarioResena, setComentarioResena] = useState('');
+    const [cargandoResenas, setCargandoResenas] = useState(false);
+    const [guardandoResena, setGuardandoResena] = useState(false);
+    const [errorResena, setErrorResena] = useState('');
+    const [claveFavoritos] = useState(() => {
+        const usuarioId = localStorage.getItem('usuarioId');
+        if (usuarioId) return `usuario-${usuarioId}`;
+
+        let visitanteId = localStorage.getItem('nowstyle_visitante_id');
+        if (!visitanteId) {
+            visitanteId = globalThis.crypto?.randomUUID?.() || `visitante-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+            localStorage.setItem('nowstyle_visitante_id', visitanteId);
+        }
+        return visitanteId;
+    });
 
     // Selección de tallas por producto { [productoId]: tallaSeleccionada }
     const [tallasSeleccionadas, setTallasSeleccionadas] = useState({});
@@ -29,12 +60,30 @@ export default function Catalogo() {
     const [orden, setOrden] = useState('predeterminado');
     const [ciudadEnvio, setCiudadEnvio] = useState('bogota');
     const [direccion, setDireccion] = useState('');
+    const [nombreDestinatario, setNombreDestinatario] = useState(() => localStorage.getItem('usuarioNombre') || '');
+    const [telefonoEnvio, setTelefonoEnvio] = useState(() => localStorage.getItem('usuarioTelefono') || '');
+    const [documentoEnvio, setDocumentoEnvio] = useState('');
+    const [envioModal, setEnvioModal] = useState(false);
+    const [departamentoEnvio, setDepartamentoEnvio] = useState('');
+    const [ciudadOtra, setCiudadOtra] = useState('');
+    const [barrioEnvio, setBarrioEnvio] = useState('');
+    const [indicacionesEnvio, setIndicacionesEnvio] = useState('');
     const [cupon, setCupon] = useState('');
     const [descuento, setDescuento] = useState(0);
     const [mensajeCupon, setMensajeCupon] = useState({ texto: '', color: '' });
+    const [compraExitosa, setCompraExitosa] = useState(null);
+    const [errorCheckout, setErrorCheckout] = useState('');
 
     const navigate = useNavigate();
     const location = useLocation();
+    const [mostrarPromoPrimeraCompra, setMostrarPromoPrimeraCompra] = useState(false);
+
+    useEffect(() => {
+        if (location.state?.mostrarPromoPrimeraCompra === true) {
+            setMostrarPromoPrimeraCompra(true);
+            navigate(location.pathname, { replace: true, state: null });
+        }
+    }, [location.state, location.pathname, navigate]);
 
     // Estado del usuario inicializado desde LocalStorage
     const [rolUsuario, setRolUsuario] = useState(() => localStorage.getItem('usuarioRol') || 'CLIENTE');
@@ -61,11 +110,56 @@ export default function Catalogo() {
     }, [carrito]);
 
     useEffect(() => {
-        if (localStorage.getItem('usuarioCuponPrimeraCompra') === 'true') {
-            setCupon('NOW20');
-            setDescuento(0.20);
-            setMensajeCupon({ texto: '¡Tienes un cupón de bienvenida! NOW20 aplicado: 20% de descuento.', color: '#22c55e' });
+        let cancelado = false;
+        const cargarFavoritos = async () => {
+            try {
+                const respuesta = await fetch(`http://localhost:8000/api/favoritos/?usuario=${encodeURIComponent(claveFavoritos)}`);
+                if (!respuesta.ok) throw new Error('Django no pudo consultar los favoritos');
+                const datos = await respuesta.json();
+                if (!cancelado && Array.isArray(datos.productos)) {
+                    const favoritosLocales = JSON.parse(localStorage.getItem('nowstyle_favoritos') || '[]');
+                    const sincronizados = [...new Set([...datos.productos.map(String), ...(Array.isArray(favoritosLocales) ? favoritosLocales.map(String) : [])])];
+                    setFavoritos(sincronizados);
+                }
+            } catch (e) {
+                console.warn('Se mantienen los favoritos guardados en este navegador.', e);
+            } finally {
+                if (!cancelado) setFavoritosListos(true);
+            }
+        };
+        cargarFavoritos();
+        return () => { cancelado = true; };
+    }, [claveFavoritos]);
+
+    useEffect(() => {
+        if (!favoritosListos) return;
+        try {
+            localStorage.setItem('nowstyle_favoritos', JSON.stringify(favoritos));
+        } catch (e) {
+            console.error('No se pudieron guardar los favoritos', e);
         }
+        const guardarEnDjango = async () => {
+            try {
+                const respuesta = await fetch('http://localhost:8000/api/favoritos/', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ usuario: claveFavoritos, productos: favoritos }),
+                });
+                if (!respuesta.ok) throw new Error('Django no pudo guardar los favoritos');
+            } catch (e) {
+                console.warn('No se pudieron sincronizar los favoritos con Django.', e);
+            }
+        };
+        guardarEnDjango();
+    }, [favoritos, favoritosListos, claveFavoritos]);
+
+    useEffect(() => {
+        let cancelado = false;
+        fetch('http://localhost:8000/api/resenas/?resumen=1')
+            .then(respuesta => respuesta.ok ? respuesta.json() : {})
+            .then(datos => { if (!cancelado) setResumenResenas(datos); })
+            .catch(() => {});
+        return () => { cancelado = true; };
     }, []);
 
     // 3. Capturar retornos de navegación con datos actualizados (Ej. desde PersonalizarEstampado)
@@ -224,9 +318,15 @@ export default function Catalogo() {
         setEditandoPerfil(false);
     };
 
-    const handleCerrarSesion = () => {
-        localStorage.clear();
-        navigate('/login');
+    const handleCerrarSesion = async () => {
+        try {
+            await fetch('http://localhost:8080/api/usuarios/logout', { method: 'POST' });
+        } finally {
+            const favoritosGuardados = localStorage.getItem('nowstyle_favoritos');
+            localStorage.clear();
+            if (favoritosGuardados) localStorage.setItem('nowstyle_favoritos', favoritosGuardados);
+            navigate('/login');
+        }
     };
 
     const obtenerTallasDisponibles = (tallasStockStr) => {
@@ -273,8 +373,84 @@ export default function Catalogo() {
         setTallasSeleccionadas(prev => ({ ...prev, [productoId]: talla }));
     };
 
+    const abrirResenas = async (producto) => {
+        setProductoResenas(producto);
+        setListaResenas([]);
+        setPedidosParaResena([]);
+        setPedidoResena('');
+        setErrorResena('');
+        setCargandoResenas(true);
+        try {
+            const respuestaResenas = await fetch(`http://localhost:8000/api/resenas/?producto=${encodeURIComponent(producto.id)}`);
+            if (!respuestaResenas.ok) throw new Error('No se pudieron cargar las opiniones.');
+            const datosResenas = await respuestaResenas.json();
+            setListaResenas(datosResenas.resenas || []);
+
+            const token = localStorage.getItem('authToken');
+            if (token && emailUsuario && rolUsuario === 'CLIENTE') {
+                const respuestaPedidos = await fetch(`http://localhost:8080/api/pedidos/usuario/${encodeURIComponent(emailUsuario)}`, {
+                    headers: { Authorization: `Bearer ${token}` },
+                });
+                if (respuestaPedidos.ok) {
+                    const pedidos = await respuestaPedidos.json();
+                    const elegibles = pedidos.filter(pedido =>
+                        String(pedido.estado || '').toUpperCase() === 'ENTREGADO'
+                        && (pedido.items || []).some(item => String(item.productoId) === String(producto.id))
+                    );
+                    setPedidosParaResena(elegibles);
+                    if (elegibles.length) setPedidoResena(String(elegibles[0].id));
+                }
+            }
+        } catch (error) {
+            setErrorResena(error.message || 'No fue posible conectar con el servicio de reseñas.');
+        } finally {
+            setCargandoResenas(false);
+        }
+    };
+
+    const enviarResena = async (evento) => {
+        evento.preventDefault();
+        const token = localStorage.getItem('authToken');
+        if (!token || !productoResenas || !pedidoResena) return;
+        setGuardandoResena(true);
+        setErrorResena('');
+        try {
+            const respuesta = await fetch('http://localhost:8000/api/resenas/', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    productoId: productoResenas.id,
+                    pedidoId: pedidoResena,
+                    email: emailUsuario,
+                    token,
+                    calificacion: calificacionResena,
+                    comentario: comentarioResena,
+                }),
+            });
+            const datos = await respuesta.json();
+            if (!respuesta.ok) throw new Error(datos.error || 'No se pudo publicar la opinión.');
+            setListaResenas(prev => [datos.resena, ...prev]);
+            setComentarioResena('');
+            const resumenRespuesta = await fetch('http://localhost:8000/api/resenas/?resumen=1');
+            if (resumenRespuesta.ok) setResumenResenas(await resumenRespuesta.json());
+        } catch (error) {
+            setErrorResena(error.message || 'No fue posible publicar la opinión.');
+        } finally {
+            setGuardandoResena(false);
+        }
+    };
+
+    const toggleFavorito = (productoId) => {
+        const id = String(productoId);
+        setFavoritos(prev => prev.includes(id) ? prev.filter(favorito => favorito !== id) : [...prev, id]);
+    };
+
     const agregarAlCarrito = (producto) => {
         if (!producto) return;
+        if (!localStorage.getItem('authToken')) {
+            navigate('/login', { state: { mensaje: 'Inicia sesión o regístrate para comprar productos.' } });
+            return;
+        }
 
         const prodId = producto.id || producto.idProducto || producto._id;
         if (!prodId) {
@@ -343,8 +519,13 @@ export default function Catalogo() {
             setDescuento(0.10);
             setMensajeCupon({ texto: "¡Cupón NOW10 aplicado! 10% de descuento.", color: "#22c55e" });
         } else if (codigo === "NOW20") {
-            setDescuento(0.20);
-            setMensajeCupon({ texto: "¡Cupón NOW20 aplicado! 20% de descuento.", color: "#22c55e" });
+            if (localStorage.getItem('usuarioCuponPrimeraCompra') === 'true') {
+                setDescuento(0.20);
+                setMensajeCupon({ texto: "¡Cupón NOW20 aplicado! 20% de descuento en tu primera compra.", color: "#22c55e" });
+            } else {
+                setDescuento(0);
+                setMensajeCupon({ texto: "NOW20 es válido únicamente para la primera compra de una cuenta elegible.", color: "#ef4444" });
+            }
         } else {
             setDescuento(0);
             setMensajeCupon({ texto: "Cupón inválido o expirado.", color: "#ef4444" });
@@ -374,15 +555,35 @@ export default function Catalogo() {
 
     // 4. Función finalizarCompra depurada
     const finalizarCompra = async () => {
-        if (!direccion.trim()) {
-            alert("Por favor ingresa la dirección de envío completa.");
+        setErrorCheckout('');
+        if (nombreDestinatario.trim().length < 3) {
+            alert("Escribe el nombre de la persona que recibirá el pedido.");
+            return;
+        }
+        if (telefonoEnvio.replace(/\D/g, '').length < 10) {
+            alert("Escribe un teléfono válido de al menos 10 dígitos.");
+            return;
+        }
+        if (!barrioEnvio.trim() || !direccion.trim()) {
+            alert("Completa el barrio y la dirección de entrega.");
+            return;
+        }
+        if (ciudadEnvio === 'nacional' && (!departamentoEnvio.trim() || !ciudadOtra.trim())) {
+            alert("Completa el departamento y la ciudad de destino.");
             return;
         }
 
         const ordenDTO = {
             usuarioEmail: emailUsuario,
             direccionEnvio: direccion,
-            ciudadEnvio: ciudadEnvio === 'bogota' ? 'Bogotá' : 'Otras ciudades',
+            ciudadEnvio: ciudadEnvio === 'bogota' ? 'Bogotá' : ciudadOtra.trim(),
+            departamentoEnvio: ciudadEnvio === 'bogota' ? 'Bogotá D.C.' : departamentoEnvio.trim(),
+            tipoEnvio: ciudadEnvio === 'bogota' ? 'BOGOTA' : 'OTRA_CIUDAD',
+            nombreDestinatario: nombreDestinatario.trim(),
+            telefonoEnvio: telefonoEnvio.trim(),
+            documentoEnvio: documentoEnvio.trim(),
+            barrioEnvio: barrioEnvio.trim(),
+            indicacionesEnvio: indicacionesEnvio.trim(),
             subtotal: subtotal,
             descuento: valorDescuento,
             costoEnvio: costoEnvio,
@@ -410,35 +611,53 @@ export default function Catalogo() {
         try {
             const response = await fetch('http://localhost:8080/api/pagos/crear-preferencia', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${localStorage.getItem('authToken') || ''}`
+                },
                 body: JSON.stringify(ordenDTO)
             });
 
             if (!response.ok) {
-                const errorData = await response.text();
-                throw new Error(errorData || 'Error en el servidor al generar la preferencia de pago');
+                if (response.status === 401 || response.status === 403) {
+                    localStorage.removeItem('authToken');
+                    navigate('/login', { state: { mensaje: 'Tu sesión ya no es válida. Inicia sesión nuevamente para confirmar la compra.' } });
+                    return;
+                }
+                const body = await response.text();
+                let message = '';
+                try {
+                    const payload = JSON.parse(body);
+                    message = payload.error || payload.message || payload.details || '';
+                } catch { message = body.trim(); }
+                throw new Error(message || `La compra no se completó (error ${response.status}). Intenta de nuevo.`);
             }
 
             const data = await response.json();
-            if (data.simulado) {
+            if (data.demo && data.compraAprobada) {
                 localStorage.setItem('usuarioCuponPrimeraCompra', 'false');
+                setCupon('');
+                setDescuento(0);
+                setMensajeCupon({ texto: '', color: '' });
                 setCarrito([]);
                 setCarritoAbierto(false);
-                alert(`¡Compra simulada aprobada! Pedido #${data.pedidoId} reportado al empleado.`);
-                navigate('/historial-pedidos');
+                setCompraExitosa(data);
             } else {
-                alert("No se pudo confirmar el pago.");
+                throw new Error('El backend todavía no está en modo simulado. Reinícialo y vuelve a intentar.');
             }
         } catch (error) {
             console.error('Error al procesar la compra:', error);
-            alert('No se pudo conectar con el servidor de pagos.');
+            setErrorCheckout(error instanceof TypeError
+                ? 'No se pudo conectar con el servidor. Verifica que el backend y MySQL estén iniciados.'
+                : error.message);
         }
     };
 
     const productosFiltrados = productos.filter(p => {
-        if (categoriasSeleccionadas.length === 0) return true;
         const catNormalizada = (p.categoria || '').toLowerCase().trim();
-        return categoriasSeleccionadas.includes(catNormalizada);
+        const coincideCategoria = categoriasSeleccionadas.length === 0 || categoriasSeleccionadas.includes(catNormalizada);
+        const coincideFavoritos = !mostrarSoloFavoritos || favoritos.includes(String(p.id));
+        return coincideCategoria && coincideFavoritos;
     }).sort((a, b) => {
         if (orden === 'menor-precio') return a.precio - b.precio;
         if (orden === 'mayor-precio') return b.precio - a.precio;
@@ -463,11 +682,27 @@ export default function Catalogo() {
 
     return (
         <div style={{ backgroundColor: '#000000', minHeight: '100vh', color: '#ffffff', fontFamily: 'sans-serif', paddingBottom: '4rem' }}>
+            {mostrarPromoPrimeraCompra && (
+                <div role="presentation" style={{ position: 'fixed', inset: 0, zIndex: 2000, display: 'grid', placeItems: 'center', padding: '1.25rem', background: 'rgba(0,0,0,.76)', backdropFilter: 'blur(5px)' }}>
+                    <section role="dialog" aria-modal="true" aria-labelledby="promo-primera-compra-titulo" style={{ position: 'relative', width: 'min(100%, 480px)', boxSizing: 'border-box', padding: 'clamp(1.5rem,5vw,2.5rem)', textAlign: 'center', color: '#fff', background: 'linear-gradient(145deg,#191316,#09090b 70%)', border: '1px solid #482326', borderRadius: '1.25rem', boxShadow: '0 28px 90px rgba(220,38,38,.24)' }}>
+                        <button type="button" aria-label="Cerrar promoción" onClick={() => setMostrarPromoPrimeraCompra(false)} style={{ position: 'absolute', top: 12, right: 14, border: 0, background: 'transparent', color: '#a1a1aa', fontSize: 24, cursor: 'pointer' }}>×</button>
+                        <div style={{ width: 58, height: 58, display: 'grid', placeItems: 'center', margin: '0 auto 1rem', borderRadius: '50%', background: 'rgba(220,38,38,.16)', color: '#f87171', fontSize: 28 }}>✦</div>
+                        <p style={{ margin: '0 0 .5rem', color: '#f87171', fontSize: '.75rem', fontWeight: 800, letterSpacing: '2px' }}>UN REGALO DE BIENVENIDA</p>
+                        <h2 id="promo-primera-compra-titulo" style={{ margin: '0 0 .75rem', fontSize: 'clamp(1.5rem,5vw,2rem)' }}>¡Tu primera compra tiene premio!</h2>
+                        <p style={{ color: '#d4d4d8', lineHeight: 1.65, margin: '0 0 1.25rem' }}>Usa este código en el carrito y recibe <strong style={{ color: '#86efac' }}>20% de descuento</strong> en tu primera compra.</p>
+                        <div style={{ padding: '.9rem 1rem', marginBottom: '1.25rem', border: '1px dashed #ef4444', borderRadius: '.75rem', background: 'rgba(127,29,29,.25)' }}>
+                            <span style={{ display: 'block', color: '#a1a1aa', fontSize: '.72rem', marginBottom: '.25rem' }}>TU CÓDIGO</span>
+                            <strong style={{ color: '#fff', fontSize: '1.7rem', letterSpacing: '4px' }}>NOW20</strong>
+                        </div>
+                        <button type="button" onClick={() => setMostrarPromoPrimeraCompra(false)} style={{ width: '100%', border: 0, borderRadius: '.65rem', padding: '.9rem 1rem', background: '#dc2626', color: '#fff', fontWeight: 800, cursor: 'pointer' }}>Entendido, ir a la tienda</button>
+                    </section>
+                </div>
+            )}
             
             {/* Header / Navbar */}
             <div style={{ backgroundColor: '#09090b', borderBottom: '1px solid #27272a', padding: '1.2rem 2rem', marginBottom: '2rem' }}>
                 <div style={{ maxWidth: '1280px', margin: '0 auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <h2 style={{ fontWeight: 900, fontSize: '1.5rem', textTransform: 'uppercase', margin: 0, cursor: 'pointer' }} onClick={() => navigate('/')}>
+                    <h2 style={{ fontWeight: 900, fontSize: '1.5rem', textTransform: 'uppercase', margin: 0, cursor: 'pointer' }} onClick={() => navigate('/catalogo')}>
                         Now<span style={{ color: '#dc2626' }}>Style</span> Store
                     </h2>
 
@@ -493,9 +728,9 @@ export default function Catalogo() {
     </button>
 )}
 
-{rolUsuario === 'EMPLEADO' && (
+                            {rolUsuario === 'JEFE' && (
     <button
-        onClick={() => navigate('/panel-empleado')}
+        onClick={() => navigate('/panel-jefe')}
         style={{
             backgroundColor: '#27272a',
             border: '1px solid #dc2626',
@@ -510,9 +745,10 @@ export default function Catalogo() {
             fontSize: '0.85rem'
         }}
     >
-        👷 Panel Empleado
+        👔 Panel Jefe
     </button>
 )}
+    {rolUsuario === 'EMPLEADO' && <button onClick={() => navigate('/panel-empleado')} style={{ backgroundColor: '#27272a', border: '1px solid #3f3f46', color: '#fff', padding: '0.6rem 1rem', borderRadius: '0.6rem', fontWeight: 'bold', cursor: 'pointer' }}>👷 Panel Empleado</button>}
                         <button 
                             onClick={() => navigate('/historial-pedidos')} 
                             style={{ backgroundColor: '#27272a', border: '1px solid #3f3f46', color: 'white', padding: '0.6rem 1rem', borderRadius: '0.6rem', fontWeight: 'bold', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem' }}
@@ -648,9 +884,20 @@ export default function Catalogo() {
 
             {/* BARRA DE HERRAMIENTAS */}
             <div style={{ padding: '0 2rem', marginBottom: '2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #27272a', paddingBottom: '1rem' }}>
-                <button onClick={toggleFiltros} style={{ background: 'none', border: 'none', color: '#ffffff', display: 'flex', alignItems: 'center', gap: '0.6rem', cursor: 'pointer', fontWeight: 'bold', textTransform: 'uppercase' }}>
-                    <span style={{ fontSize: '1.1rem', color: '#dc2626' }}>⌥</span> Filtros {categoriasSeleccionadas.length > 0 && `(${categoriasSeleccionadas.length})`}
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                    <button onClick={toggleFiltros} style={{ background: 'none', border: 'none', color: '#ffffff', display: 'flex', alignItems: 'center', gap: '0.6rem', cursor: 'pointer', fontWeight: 'bold', textTransform: 'uppercase' }}>
+                        <span style={{ fontSize: '1.1rem', color: '#dc2626' }}>⌥</span> Filtros {categoriasSeleccionadas.length > 0 && `(${categoriasSeleccionadas.length})`}
+                    </button>
+                    <button
+                        type="button"
+                        aria-pressed={mostrarSoloFavoritos}
+                        onClick={() => setMostrarSoloFavoritos(actual => !actual)}
+                        style={{ background: mostrarSoloFavoritos ? '#7f1d1d' : '#18181b', border: `1px solid ${mostrarSoloFavoritos ? '#dc2626' : '#3f3f46'}`, color: '#fff', display: 'flex', alignItems: 'center', gap: '0.45rem', cursor: 'pointer', fontWeight: 700, padding: '0.55rem 0.8rem', borderRadius: '0.55rem' }}
+                    >
+                        <span style={{ color: '#f87171', fontSize: '1.1rem' }}>{mostrarSoloFavoritos ? '♥' : '♡'}</span>
+                        Favoritos <span style={{ color: '#fca5a5' }}>{favoritos.length}</span>
+                    </button>
+                </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
                     <span style={{ color: '#a1a1aa', fontSize: '0.9rem' }}>
@@ -683,7 +930,7 @@ export default function Catalogo() {
                     <div>
                         <h4 style={{ color: '#dc2626', fontSize: '0.85rem', textTransform: 'uppercase', marginBottom: '1rem', fontWeight: 800 }}>Categorías</h4>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.8rem' }}>
-                            {['Camisetas', 'Hoodies', 'Oversize'].map(cat => {
+                            {['Camisetas', 'Hoodies', 'Oversize', 'Otros'].map(cat => {
                                 const catMin = cat.toLowerCase();
                                 const checkeado = categoriasSeleccionadas.includes(catMin);
                                 return (
@@ -777,15 +1024,24 @@ export default function Catalogo() {
                         </div>
                         {mensajeCupon.texto && <span style={{ color: mensajeCupon.color, fontSize: '0.75rem', fontWeight: 'bold' }}>{mensajeCupon.texto}</span>}
 
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <label style={{ fontSize: '0.8rem', color: '#a1a1aa' }}>Envío a:</label>
-                            <select value={ciudadEnvio} onChange={(e) => setCiudadEnvio(e.target.value)} style={{ backgroundColor: '#18181b', border: '1px solid #27272a', color: 'white', padding: '0.3rem 0.6rem', borderRadius: '0.4rem', fontSize: '0.8rem' }}>
-                                <option value="bogota">Bogotá ($6.000)</option>
-                                <option value="nacional">Otras ciudades ($12.000)</option>
+                        <section style={{ display: 'none' }} aria-label="Datos de envío">
+                            <strong style={{ color: 'white', fontSize: '0.9rem' }}>Datos para el envío</strong>
+                            <label style={{ color: '#a1a1aa', fontSize: '0.75rem' }}>Destino</label>
+                            <select value={ciudadEnvio} onChange={(e) => setCiudadEnvio(e.target.value)} style={{ backgroundColor: '#18181b', border: '1px solid #27272a', color: 'white', padding: '0.55rem', borderRadius: '0.4rem' }}>
+                                <option value="bogota">Bogotá D.C. · $6.000</option>
+                                <option value="nacional">Otra ciudad · $12.000</option>
                             </select>
-                        </div>
-
-                        <input type="text" placeholder="Dirección de envío completa" value={direccion} onChange={(e) => setDireccion(e.target.value)} style={{ backgroundColor: '#18181b', border: '1px solid #27272a', color: 'white', padding: '0.4rem 0.8rem', borderRadius: '0.4rem', fontSize: '0.8rem' }} />
+                            {ciudadEnvio === 'nacional' && <>
+                                <input aria-label="Departamento de envío" placeholder="Departamento (ej. Antioquia)" value={departamentoEnvio} onChange={e => setDepartamentoEnvio(e.target.value)} style={{ backgroundColor: '#18181b', border: '1px solid #27272a', color: 'white', padding: '0.55rem', borderRadius: '0.4rem' }} />
+                                <input aria-label="Ciudad de envío" placeholder="Ciudad o municipio" value={ciudadOtra} onChange={e => setCiudadOtra(e.target.value)} style={{ backgroundColor: '#18181b', border: '1px solid #27272a', color: 'white', padding: '0.55rem', borderRadius: '0.4rem' }} />
+                            </>}
+                            <input aria-label="Nombre de quien recibe" placeholder="Nombre de quien recibe" value={nombreDestinatario} onChange={e => setNombreDestinatario(e.target.value)} style={{ backgroundColor: '#18181b', border: '1px solid #27272a', color: 'white', padding: '0.55rem', borderRadius: '0.4rem' }} />
+                            <input aria-label="Teléfono de contacto" type="tel" placeholder="Teléfono de contacto" value={telefonoEnvio} onChange={e => setTelefonoEnvio(e.target.value)} style={{ backgroundColor: '#18181b', border: '1px solid #27272a', color: 'white', padding: '0.55rem', borderRadius: '0.4rem' }} />
+                            <input aria-label="Documento de identidad" placeholder="Documento de identidad" value={documentoEnvio} onChange={e => setDocumentoEnvio(e.target.value.replace(/[^0-9]/g, ''))} minLength={6} maxLength={15} style={{ backgroundColor: '#18181b', border: '1px solid #27272a', color: 'white', padding: '0.55rem', borderRadius: '0.4rem' }} />
+                            <input aria-label="Barrio" placeholder="Barrio o sector" value={barrioEnvio} onChange={e => setBarrioEnvio(e.target.value)} style={{ backgroundColor: '#18181b', border: '1px solid #27272a', color: 'white', padding: '0.55rem', borderRadius: '0.4rem' }} />
+                            <input aria-label="Dirección" placeholder="Dirección (calle/carrera, número, apto/casa)" value={direccion} onChange={e => setDireccion(e.target.value)} style={{ backgroundColor: '#18181b', border: '1px solid #27272a', color: 'white', padding: '0.55rem', borderRadius: '0.4rem' }} />
+                            <input aria-label="Indicaciones para la entrega" placeholder="Indicaciones adicionales (opcional)" maxLength={200} value={indicacionesEnvio} onChange={e => setIndicacionesEnvio(e.target.value)} style={{ backgroundColor: '#18181b', border: '1px solid #27272a', color: 'white', padding: '0.55rem', borderRadius: '0.4rem' }} />
+                        </section>
 
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.85rem', color: '#a1a1aa', marginTop: '0.5rem' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -810,10 +1066,11 @@ export default function Catalogo() {
 
                         <button 
                             style={{ width: '100%', backgroundColor: '#dc2626', color: 'white', border: 'none', padding: '0.8rem', borderRadius: '0.6rem', fontWeight: 900, textTransform: 'uppercase', cursor: 'pointer', marginTop: '0.5rem', fontSize: '0.9rem' }} 
-                            onClick={finalizarCompra}
+                            onClick={() => setEnvioModal(true)}
                         >
-                            Finalizar Compra
+                            Completar datos de envío
                         </button>
+                        {errorCheckout && <p role="alert" style={{ color: '#fecaca', background: '#450a0a', padding: '0.7rem', borderRadius: '0.5rem', fontSize: '0.8rem', margin: 0 }}>{errorCheckout}</p>}
                     </div>
                 )}
             </div>
@@ -822,7 +1079,14 @@ export default function Catalogo() {
             <div style={{ maxWidth: '1280px', margin: '0 auto', padding: '0 2rem' }}>
                 {productosFiltrados.length === 0 ? (
                     <div style={{ textAlign: 'center', padding: '4rem 0', color: '#a1a1aa' }}>
-                        <h3>No se encontraron productos en esta categoría</h3>
+                        {mostrarSoloFavoritos ? (
+                            <>
+                                <div style={{ fontSize: '2.5rem', color: '#dc2626' }}>♡</div>
+                                <h3>{favoritos.length === 0 ? 'Tu lista de favoritos está vacía' : 'No hay favoritos que coincidan con estos filtros'}</h3>
+                                <p style={{ maxWidth: '420px', margin: '0 auto 1.25rem', lineHeight: 1.6 }}>Guarda las prendas que te gustan con el corazón y las encontrarás aquí.</p>
+                                <button onClick={() => setMostrarSoloFavoritos(false)} style={{ background: '#dc2626', color: 'white', border: 0, borderRadius: '0.55rem', padding: '0.7rem 1rem', fontWeight: 800, cursor: 'pointer' }}>Ver toda la colección</button>
+                            </>
+                        ) : <h3>No se encontraron productos en esta categoría</h3>}
                     </div>
                 ) : (
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '2rem' }}>
@@ -844,6 +1108,15 @@ export default function Catalogo() {
                                         <span style={{ position: 'absolute', top: '0.75rem', left: '0.75rem', backgroundColor: '#dc2626', color: 'white', padding: '0.2rem 0.6rem', borderRadius: '0.3rem', fontSize: '0.7rem', fontWeight: 900, textTransform: 'uppercase' }}>
                                             {producto.categoria || 'Moda'}
                                         </span>
+                                        <button
+                                            type="button"
+                                            aria-label={favoritos.includes(String(producto.id)) ? `Quitar ${producto.nombre} de favoritos` : `Agregar ${producto.nombre} a favoritos`}
+                                            aria-pressed={favoritos.includes(String(producto.id))}
+                                            onClick={() => toggleFavorito(producto.id)}
+                                            style={{ position: 'absolute', top: '0.6rem', right: '0.6rem', width: '42px', height: '42px', borderRadius: '50%', border: `1px solid ${favoritos.includes(String(producto.id)) ? '#dc2626' : '#52525b'}`, background: 'rgba(9,9,11,0.82)', color: '#f87171', fontSize: '1.5rem', cursor: 'pointer', backdropFilter: 'blur(6px)' }}
+                                        >
+                                            {favoritos.includes(String(producto.id)) ? '♥' : '♡'}
+                                        </button>
                                     </div>
 
                                     <div style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.75rem', flexGrow: 1 }}>
@@ -851,6 +1124,15 @@ export default function Catalogo() {
                                         <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#dc2626' }}>
                                             ${producto.precio ? producto.precio.toLocaleString('es-CO') : 0}
                                         </div>
+
+                                        <button type="button" onClick={() => abrirResenas(producto)} style={{ background: 'transparent', border: '1px solid #3f3f46', color: '#fbbf24', borderRadius: '.45rem', padding: '.45rem .6rem', cursor: 'pointer', textAlign: 'left', fontSize: '.82rem' }}>
+                                            {'★'.repeat(Math.round(resumenResenas[String(producto.id)]?.promedio || 0)) || '☆'}
+                                            <span style={{ color: '#d4d4d8', marginLeft: '.4rem' }}>
+                                                {resumenResenas[String(producto.id)]?.cantidad
+                                                    ? `${resumenResenas[String(producto.id)].promedio} · ${resumenResenas[String(producto.id)].cantidad} opiniones`
+                                                    : 'Ver opiniones / calificar'}
+                                            </span>
+                                        </button>
 
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
                                             <label style={{ fontSize: '0.75rem', color: '#a1a1aa', fontWeight: 'bold' }}>Talla:</label>
@@ -896,6 +1178,41 @@ export default function Catalogo() {
                     </div>
                 )}
             </div>
+            {productoResenas && <div role="presentation" onMouseDown={evento => { if (evento.target === evento.currentTarget) setProductoResenas(null); }} style={{ position: 'fixed', inset: 0, zIndex: 9500, background: 'rgba(0,0,0,.78)', display: 'grid', placeItems: 'center', padding: '1rem' }}>
+                <section role="dialog" aria-modal="true" aria-labelledby="resenas-titulo" style={{ width: 'min(620px, 100%)', maxHeight: '88vh', overflowY: 'auto', boxSizing: 'border-box', background: '#111113', border: '1px solid #3f3f46', borderRadius: '1rem', padding: '1.4rem', color: '#fff', boxShadow: '0 24px 80px rgba(0,0,0,.55)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', borderBottom: '1px solid #27272a', paddingBottom: '1rem', marginBottom: '1rem' }}>
+                        <div><p style={{ margin: '0 0 .3rem', color: '#f87171', fontSize: '.72rem', fontWeight: 800, letterSpacing: '1.5px' }}>OPINIONES DE CLIENTES</p><h2 id="resenas-titulo" style={{ margin: 0 }}>{productoResenas.nombre}</h2></div>
+                        <button type="button" aria-label="Cerrar opiniones" onClick={() => setProductoResenas(null)} style={{ background: 'transparent', border: 0, color: '#a1a1aa', fontSize: '1.6rem', cursor: 'pointer' }}>×</button>
+                    </div>
+                    {errorResena && <p role="alert" style={{ color: '#fecaca', background: '#450a0a', padding: '.7rem', borderRadius: '.5rem' }}>{errorResena}</p>}
+                    {cargandoResenas ? <p style={{ color: '#a1a1aa' }}>Cargando opiniones…</p> : listaResenas.length ? <div style={{ display: 'grid', gap: '.65rem', marginBottom: '1.2rem' }}>
+                        {listaResenas.map((resena, indice) => <article key={`${resena.fecha}-${indice}`} style={{ background: '#09090b', border: '1px solid #27272a', borderRadius: '.65rem', padding: '.85rem' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '.7rem', marginBottom: '.4rem' }}><strong style={{ color: '#fbbf24' }}>{'★'.repeat(resena.calificacion)}{'☆'.repeat(5 - resena.calificacion)}</strong><small style={{ color: '#86efac' }}>Compra verificada</small></div>
+                            <p style={{ margin: 0, color: '#e4e4e7', lineHeight: 1.5, overflowWrap: 'anywhere' }}>{resena.comentario}</p>
+                            <small style={{ display: 'block', marginTop: '.45rem', color: '#71717a' }}>{resena.fecha ? new Date(resena.fecha).toLocaleDateString('es-CO') : ''}</small>
+                        </article>)}
+                    </div> : <p style={{ color: '#a1a1aa', marginBottom: '1.2rem' }}>Aún no hay opiniones. Sé el primero en compartir tu experiencia después de recibir tu pedido.</p>}
+                    {localStorage.getItem('authToken') && rolUsuario === 'CLIENTE' ? <form onSubmit={enviarResena} style={{ borderTop: '1px solid #27272a', paddingTop: '1rem', display: 'grid', gap: '.7rem' }}>
+                        <h3 style={{ margin: 0, fontSize: '1rem' }}>Tu experiencia</h3>
+                        {pedidosParaResena.length ? <>
+                            <label style={{ display: 'grid', gap: '.35rem', color: '#a1a1aa', fontSize: '.85rem' }}>Pedido entregado<select value={pedidoResena} onChange={evento => setPedidoResena(evento.target.value)} required style={{ background: '#09090b', color: '#fff', border: '1px solid #3f3f46', borderRadius: '.5rem', padding: '.65rem' }}>{pedidosParaResena.map(pedido => <option key={pedido.id} value={pedido.id}>Pedido #{pedido.id}</option>)}</select></label>
+                            <label style={{ display: 'grid', gap: '.35rem', color: '#a1a1aa', fontSize: '.85rem' }}>Calificación<select value={calificacionResena} onChange={evento => setCalificacionResena(Number(evento.target.value))} style={{ background: '#09090b', color: '#fbbf24', border: '1px solid #3f3f46', borderRadius: '.5rem', padding: '.65rem' }}>{[5, 4, 3, 2, 1].map(valor => <option key={valor} value={valor}>{'★'.repeat(valor)}{'☆'.repeat(5 - valor)} · {valor} de 5</option>)}</select></label>
+                            <label style={{ display: 'grid', gap: '.35rem', color: '#a1a1aa', fontSize: '.85rem' }}>Comentario<textarea value={comentarioResena} onChange={evento => setComentarioResena(evento.target.value)} maxLength={600} required rows={3} placeholder="¿Qué te pareció el producto?" style={{ resize: 'vertical', background: '#09090b', color: '#fff', border: '1px solid #3f3f46', borderRadius: '.5rem', padding: '.7rem', font: 'inherit' }} /></label>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.75rem' }}><small style={{ color: '#71717a' }}>{comentarioResena.length}/600</small><button type="submit" disabled={guardandoResena || !comentarioResena.trim()} style={{ background: '#dc2626', color: '#fff', border: 0, borderRadius: '.55rem', padding: '.7rem 1rem', fontWeight: 800, cursor: 'pointer', opacity: guardandoResena ? .65 : 1 }}>{guardandoResena ? 'Publicando…' : 'Publicar opinión'}</button></div>
+                        </> : <p style={{ margin: 0, color: '#a1a1aa', lineHeight: 1.5 }}>Podrás calificar este producto cuando uno de tus pedidos que lo incluya aparezca como entregado.</p>}
+                    </form> : <p style={{ color: '#a1a1aa', borderTop: '1px solid #27272a', paddingTop: '1rem', marginBottom: 0 }}>Inicia sesión como cliente para escribir una opinión verificada.</p>}
+                </section>
+            </div>}
+            {envioModal && <div role="dialog" aria-modal="true" aria-labelledby="envio-titulo" style={{ position: 'fixed', inset: 0, zIndex: 9000, background: 'rgba(0,0,0,.82)', display: 'grid', placeItems: 'center', padding: '1rem', overflowY: 'auto' }}><section className="shipping-panel" style={{ width: 'min(620px, 100%)', background: '#111113', border: '1px solid #333', borderRadius: '1rem', padding: '1.5rem', display: 'grid', gap: '.7rem' }}><h2 id="envio-titulo" style={{ margin: 0 }}>Datos para el envío</h2><label>Ciudad de destino<select value={ciudadEnvio} onChange={e=>setCiudadEnvio(e.target.value)}><option value="bogota">Bogotá D.C. · $6.000</option><option value="nacional">Otra ciudad · $12.000</option></select></label>{ciudadEnvio==='nacional'&&<><input placeholder="Departamento" value={departamentoEnvio} onChange={e=>setDepartamentoEnvio(e.target.value)} /><input placeholder="Ciudad o municipio" value={ciudadOtra} onChange={e=>setCiudadOtra(e.target.value)} /></>}<input placeholder="Nombre completo de quien recibe" value={nombreDestinatario} onChange={e=>setNombreDestinatario(e.target.value)} /><input type="tel" placeholder="Teléfono" value={telefonoEnvio} onChange={e=>setTelefonoEnvio(e.target.value)} /><input placeholder="Documento de identidad" value={documentoEnvio} onChange={e=>setDocumentoEnvio(e.target.value.replace(/[^0-9]/g,''))} /><input placeholder="Barrio o sector" value={barrioEnvio} onChange={e=>setBarrioEnvio(e.target.value)} /><input placeholder="Dirección completa" value={direccion} onChange={e=>setDireccion(e.target.value)} /><input placeholder="Indicaciones adicionales (opcional)" value={indicacionesEnvio} onChange={e=>setIndicacionesEnvio(e.target.value)} /><div style={{display:'flex',gap:'.75rem',justifyContent:'flex-end'}}><button className="shipping-cancel" onClick={()=>setEnvioModal(false)}>Cancelar</button><button onClick={()=>{setEnvioModal(false);finalizarCompra();}} style={{background:'#dc2626',color:'white',padding:'.7rem 1rem',border:0,borderRadius:'.4rem'}}>Confirmar compra</button></div></section></div>}
+            {compraExitosa && <div role="dialog" aria-modal="true" aria-labelledby="compra-exitosa-titulo" style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,.82)', display: 'grid', placeItems: 'center', padding: '1rem' }}>
+                <section style={{ width: 'min(560px, 100%)', textAlign: 'center', background: '#111113', border: '1px solid #27272a', borderRadius: '1.2rem', padding: 'clamp(2rem, 7vw, 3.5rem)', boxShadow: '0 25px 90px #000' }}>
+                    <div style={{ margin: '0 auto 1.2rem', width: 76, height: 76, borderRadius: '50%', display: 'grid', placeItems: 'center', background: '#14532d', color: '#86efac', fontSize: '2.8rem', fontWeight: 900 }}>✓</div>
+                    <h1 id="compra-exitosa-titulo" style={{ margin: '0 0 .7rem', fontSize: 'clamp(1.8rem, 6vw, 2.6rem)', color: '#fff' }}>¡COMPRA REALIZADA CON ÉXITO!</h1>
+                    <p style={{ color: '#d4d4d8', lineHeight: 1.6 }}>Tu pedido #{compraExitosa.pedidoId} fue aprobado.</p>
+                    <p style={{ color: compraExitosa.comprobanteEnviado ? '#86efac' : '#fcd34d', lineHeight: 1.5 }}>{compraExitosa.comprobanteEnviado ? `Enviamos el comprobante a ${emailUsuario}.` : `Pedido confirmado. No pudimos enviar el correo a ${emailUsuario}; verifica la configuración SMTP.`}</p>
+                    <button onClick={() => setCompraExitosa(null)} style={{ marginTop: '1rem', background: '#dc2626', color: 'white', border: 0, borderRadius: '.6rem', padding: '.85rem 1.6rem', fontWeight: 800, cursor: 'pointer' }}>CONTINUAR COMPRANDO</button>
+                </section>
+            </div>}
         </div>
     );
 }

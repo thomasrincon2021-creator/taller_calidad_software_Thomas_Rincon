@@ -11,6 +11,10 @@ import org.springframework.stereotype.Service;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
+import java.text.NumberFormat;
+import java.util.Locale;
+import com.nowstyle.taller_calidad_backend.model.Pedido;
+import com.nowstyle.taller_calidad_backend.model.DetallePedido;
 
 @Service
 public class EmailService {
@@ -23,6 +27,55 @@ public class EmailService {
 
     private final Map<String, String> codigosPendientes = new HashMap<>();
     private final Random random = new Random();
+
+    public void enviarFacturaPedido(Pedido pedido) {
+        try {
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+            helper.setTo(pedido.getUsuarioEmail());
+            helper.setSubject("Comprobante de compra NowStyle #" + pedido.getId());
+            NumberFormat pesos = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("es-CO"));
+            StringBuilder filas = new StringBuilder();
+            for (DetallePedido item : pedido.getItems()) {
+                filas.append("<tr><td style='padding:10px;border-bottom:1px solid #333'>")
+                    .append(escaparHtml(item.getNombre())).append("</td><td style='padding:10px;border-bottom:1px solid #333'>")
+                    .append(item.getCantidad()).append("</td><td style='padding:10px;border-bottom:1px solid #333;text-align:right'>")
+                    .append(pesos.format(item.getPrecioUnitario() * item.getCantidad())).append("</td></tr>");
+            }
+            String html = """
+                <div style="font-family:Arial,sans-serif;background:#09090b;color:#f4f4f5;padding:28px">
+                  <div style="max-width:640px;margin:auto;background:#18181b;border:1px solid #333;border-radius:12px;padding:24px">
+                    <h1 style="margin-top:0">NOW<span style="color:#ef252b">STYLE</span></h1>
+                    <h2>Comprobante de compra simulada</h2>
+                    <p>Pedido #%s · Estado: %s</p>
+                    <table style="width:100%%;border-collapse:collapse;color:#f4f4f5"><thead><tr><th align="left">Producto</th><th>Cant.</th><th align="right">Valor</th></tr></thead><tbody>%s</tbody></table>
+                    <p>Subtotal: %s<br>Descuento: %s<br>Envío: %s</p>
+                    <h2>Total: %s COP</h2>
+                    <hr style="border-color:#333"><h3>Datos de entrega</h3>
+                    <p>%s<br>%s, %s<br>%s<br>%s · %s</p>
+                    <p style="color:#aaa">Este comprobante corresponde a una compra de demostración. No se realizó ningún cobro.</p>
+                  </div>
+                </div>
+                """.formatted(
+                    pedido.getId(), escaparHtml(pedido.getEstado()), filas,
+                    pesos.format(pedido.getSubtotal()), pesos.format(pedido.getDescuento()), pesos.format(pedido.getCostoEnvio()),
+                    pesos.format(pedido.getTotal()), escaparHtml(pedido.getNombreDestinatario()),
+                    escaparHtml(pedido.getDireccionEnvio()), escaparHtml(pedido.getBarrioEnvio()),
+                    escaparHtml(pedido.getCiudadEnvio()), escaparHtml(pedido.getDepartamentoEnvio()), escaparHtml(pedido.getTelefonoEnvio())
+                );
+            helper.setText(html, true);
+            mailSender.send(message);
+        } catch (Exception e) {
+            LOGGER.error("No se pudo enviar comprobante para el pedido {}: {}", pedido.getId(), e.getMessage(), e);
+            throw new IllegalStateException("La compra se procesó, pero no se pudo enviar el comprobante. Revisa la configuración SMTP.", e);
+        }
+    }
+
+    private String escaparHtml(String value) {
+        if (value == null) return "";
+        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace("\"", "&quot;").replace("'", "&#39;");
+    }
 
     // 1. Método para el Registro de Cuenta
     public void enviarCodigoRegistro(String emailDestino) {
@@ -70,18 +123,6 @@ public class EmailService {
                 "%06d",
                 random.nextInt(999999)
             );
-
-        codigosPendientes.put(
-            emailDestino,
-            codigo
-        );
-
-        LOGGER.info(
-            "Código generado para {} ({}): {}",
-            emailDestino,
-            tituloHtml,
-            codigo
-        );
 
         try {
 
@@ -159,16 +200,22 @@ public class EmailService {
 
             mailSender.send(message);
 
+            codigosPendientes.put(
+                emailDestino,
+                codigo
+            );
+
         } catch (Exception e) {
 
             LOGGER.error(
-                "No se pudo enviar el correo físico por un error de red/SSL: {}",
+                "No se pudo enviar el correo de verificación a {}: {}",
+                emailDestino,
                 e.getMessage(),
                 e
             );
-
-            LOGGER.warn(
-                "El proceso continuará utilizando el código generado."
+            throw new IllegalStateException(
+                "No se pudo enviar el correo de verificación.",
+                e
             );
         }
     }

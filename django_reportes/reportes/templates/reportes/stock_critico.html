@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Stock crítico · NowStyle</title>
+    <style>
+        :root { color-scheme: dark; font-family: Inter, Segoe UI, Arial, sans-serif; background: #080809; color: #f4f4f5; }
+        * { box-sizing: border-box; }
+        body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse at top, #241113, #080809 55%); }
+        main { width: min(1120px, calc(100% - 32px)); margin: 0 auto; padding: 42px 0; }
+        header { display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; border-bottom: 1px solid #303036; padding-bottom: 22px; }
+        .brand { color: #f87171; font-size: 12px; font-weight: 800; letter-spacing: 2px; }
+        h1 { margin: 8px 0; font-size: clamp(28px, 4vw, 40px); }
+        p { color: #a1a1aa; }
+        a, .button { display: inline-block; border: 1px solid #3f3f46; border-radius: 9px; padding: 11px 15px; color: white; background: #202024; text-decoration: none; font-weight: 700; }
+        .summary { margin: 24px 0; padding: 20px; border: 1px solid #7f1d1d; border-radius: 14px; background: linear-gradient(145deg, #351416, #141012); }
+        .summary strong { display: block; color: #fca5a5; font-size: 34px; }
+        .filters { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(170px, 210px) minmax(150px, 190px) auto auto; gap: 10px; margin: 24px 0 16px; padding: 14px; border: 1px solid #292930; border-radius: 14px; background: #101014; }
+        .filters input, .filters select { min-width: 0; padding: 11px 12px; color: #f4f4f5; background: #09090b; border: 1px solid #3f3f46; border-radius: 8px; }
+        .filters label { display: grid; gap: 5px; color: #a1a1aa; font-size: 11px; font-weight: 700; }
+        .filters label input { width: 100%; font-size: 14px; }
+        .filters button { padding: 11px 16px; color: white; background: #dc2626; border: 0; border-radius: 8px; font-weight: 800; cursor: pointer; }
+        .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 20px 0; }
+        .metric { padding: 18px; border: 1px solid #303036; border-radius: 14px; background: linear-gradient(145deg, #151518, #0c0c0e); }
+        .metric span { display: block; color: #a1a1aa; font-size: 13px; }
+        .metric strong { display: block; margin: 7px 0 2px; color: #fca5a5; font-size: 30px; }
+        .metric.safe strong { color: #86efac; }
+        .metric.plan { border-color: #1d4ed8; background: linear-gradient(145deg, #111827, #0c0c0e); }
+        .metric.plan strong { color: #93c5fd; }
+        .result-count { margin: 0 2px 12px; font-size: 13px; }
+        .plan-note { display: flex; align-items: flex-start; gap: 10px; margin: 18px 0 12px; padding: 13px 15px; border: 1px solid #1e3a5f; border-radius: 11px; background: rgba(30,58,95,.22); color: #bfdbfe; font-size: 13px; line-height: 1.5; }
+        .table-wrap { overflow-x: auto; border: 1px solid #292930; border-radius: 14px; background: #101014; }
+        table { width: 100%; border-collapse: collapse; min-width: 650px; }
+        th, td { padding: 15px 18px; border-bottom: 1px solid #292930; text-align: left; }
+        th { color: #a1a1aa; font-size: 12px; text-transform: uppercase; letter-spacing: .6px; }
+        td.stock { color: #fca5a5; font-weight: 800; }
+        td.restock { color: #93c5fd; font-weight: 800; }
+        .priority { display: inline-block; padding: 4px 8px; border-radius: 20px; color: #fecaca; background: rgba(127,29,29,.5); font-size: 11px; font-weight: 800; }
+        .priority.out-of-stock { color: #fff; background: #b91c1c; }
+        .error, .empty { margin-top: 20px; padding: 18px; border-radius: 12px; background: #18181b; color: #d4d4d8; }
+        .error { border: 1px solid #7f1d1d; color: #fca5a5; }
+        @media (max-width: 980px) { .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        @media (max-width: 600px) { main { padding: 25px 0; } .filters, .metrics { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+<main>
+    <header>
+        <div>
+            <div class="brand">NOWSTYLE · INVENTARIO</div>
+            <h1>Reporte de stock crítico</h1>
+            <p>Existencias por talla con {{ umbral }} unidades o menos.</p>
+        </div>
+        <a href="http://localhost:5173/inventario" target="_top">← Volver al inventario</a>
+    </header>
+
+    {% if error %}
+        <div class="error">{{ error }}</div>
+    {% else %}
+        <form class="filters" method="get" action="/reporte-stock/">
+            <input type="search" name="busqueda" value="{{ busqueda }}" placeholder="Buscar por producto o código de barras" aria-label="Buscar producto o código de barras">
+            <select name="categoria" aria-label="Filtrar por categoría">
+                <option value="">Todas las categorías</option>
+                {% for categoria in categorias %}
+                    <option value="{{ categoria }}" {% if categoria_seleccionada == categoria %}selected{% endif %}>{{ categoria }}</option>
+                {% endfor %}
+            </select>
+            <label>Meta de unidades por talla
+                <input type="number" name="objetivo" min="6" max="500" value="{{ stock_objetivo }}" aria-label="Meta de unidades por talla">
+            </label>
+            <button type="submit">Filtrar</button>
+            {% if hay_filtros %}<a class="button" href="/reporte-stock/">Limpiar</a>{% endif %}
+        </form>
+
+        <section class="metrics" aria-label="Resumen del inventario crítico">
+            <div class="metric"><span>Tallas críticas</span><strong>{{ total_alertas }}</strong><span>Con {{ umbral }} unidades o menos</span></div>
+            <div class="metric"><span>Productos afectados</span><strong>{{ productos_afectados }}</strong><span>De {{ total_productos }} productos del catálogo</span></div>
+            <div class="metric {% if tallas_agotadas == 0 %}safe{% endif %}"><span>Tallas agotadas</span><strong>{{ tallas_agotadas }}</strong><span>Requieren reposición inmediata</span></div>
+            <div class="metric plan"><span>Reposición sugerida</span><strong>{{ unidades_sugeridas }}</strong><span>Unidades para llegar a la meta</span></div>
+        </section>
+
+        <div class="plan-note"><span aria-hidden="true">✦</span><span><strong>Plan de reposición:</strong> calcula cuántas unidades hacen falta por talla para alcanzar la meta elegida.</span></div>
+
+        <p class="result-count">Mostrando {{ total_alertas }} coincidencia(s){% if hay_filtros %} con los filtros actuales{% endif %}.</p>
+
+        {% if alertas %}
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                    <tr><th>Producto</th><th>Código</th><th>Categoría</th><th>Talla</th><th>Estado</th><th>Stock actual</th><th>Meta</th><th>Reponer</th></tr>
+                    </thead>
+                    <tbody>
+                    {% for alerta in alertas %}
+                        <tr>
+                            <td>{{ alerta.producto }}</td>
+                            <td>{{ alerta.codigo|default:"—" }}</td>
+                            <td>{{ alerta.categoria|default:"—" }}</td>
+                            <td>{{ alerta.talla }}</td>
+                            <td><span class="priority {% if alerta.cantidad == 0 %}out-of-stock{% endif %}">{% if alerta.cantidad == 0 %}AGOTADO{% else %}CRÍTICO{% endif %}</span></td>
+                            <td class="stock">{{ alerta.cantidad }}</td>
+                            <td>{{ alerta.objetivo }}</td>
+                            <td class="restock">+{{ alerta.reponer }}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="empty">{% if hay_filtros %}No hay alertas que coincidan con esos filtros.{% else %}Todo bien: no hay tallas con stock crítico.{% endif %}</div>
+        {% endif %}
+    {% endif %}
+</main>
+</body>
+</html>

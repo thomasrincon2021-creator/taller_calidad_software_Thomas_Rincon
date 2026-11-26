@@ -7,9 +7,18 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.time.LocalDateTime;
+import java.util.Optional;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 
 @Repository
 public interface PedidoRepository extends JpaRepository<Pedido, Long> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Pedido p where p.id = :id")
+    Optional<Pedido> findByIdForUpdate(@Param("id") Long id);
+
+    List<Pedido> findByEstadoAndFechaBefore(String estado, LocalDateTime fecha);
     @Query("select distinct p from Pedido p left join fetch p.items where p.usuarioEmail = :email order by p.fecha desc")
     List<Pedido> findByUsuarioEmailWithItems(@Param("email") String usuarioEmail);
 

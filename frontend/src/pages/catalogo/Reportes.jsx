@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import Canvas3D from '../../components/Canvas3D';
+import { obtenerRutaPanel } from '../../services/panelNavigation';
 
 const mapearColorPrenda = (valor) => {
     if (!valor) return '#e3e3ec';
@@ -77,6 +78,8 @@ export default function Reportes() {
     const navigate = useNavigate();
     const location = useLocation();
     const [pedidos, setPedidos] = useState([]);
+    const [filtroEstado, setFiltroEstado] = useState('TODOS');
+    const [busquedaPedido, setBusquedaPedido] = useState('');
     const [cargando, setCargando] = useState(true);
     const [mensajes, setMensajes] = useState({});
     const [nuevoMensaje, setNuevoMensaje] = useState({});
@@ -88,12 +91,15 @@ export default function Reportes() {
 
     const emailUsuario = localStorage.getItem('usuarioEmail') || '';
     const rolUsuario = localStorage.getItem('usuarioRol') || 'CLIENTE';
-   const esStaff = rolUsuario === 'ADMIN' || rolUsuario === 'EMPLEADO';
+   const esStaff = ['ADMIN', 'JEFE', 'EMPLEADO'].includes(rolUsuario);
 
 const mostrarTodosLosPedidos =
     esStaff && new URLSearchParams(location.search).get('vista') === 'admin';
 
 const puedeGestionarPedidos = mostrarTodosLosPedidos;
+    const estadoComercial = estado => ({ APROBADO_SIMULADO: 'APROBADO', RECHAZADO_SIMULADO: 'RECHAZADO' }[String(estado || '').toUpperCase()] || String(estado || '').toUpperCase());
+    const pedidosFiltrados = pedidos.filter(p => (filtroEstado === 'TODOS' || estadoComercial(p.estado) === filtroEstado)
+        && `${p.id} ${p.usuarioEmail || ''} ${p.nombreDestinatario || ''} ${p.ciudadEnvio || ''}`.toLowerCase().includes(busquedaPedido.toLowerCase()));
 
     useEffect(() => {
         const obtenerHistorial = async () => {
@@ -235,17 +241,24 @@ const puedeGestionarPedidos = mostrarTodosLosPedidos;
         <div style={{ backgroundColor: '#000000', minHeight: '100vh', color: '#ffffff', fontFamily: 'sans-serif', padding: '2rem' }}>
             <div style={{ maxWidth: '1200px', margin: '0 auto 2rem auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #27272a', paddingBottom: '1rem' }}>
                 <h2 style={{ fontWeight: 900, fontSize: '1.5rem', textTransform: 'uppercase', margin: 0 }}>
-                    📊 {mostrarTodosLosPedidos ? 'Reporte General de Ventas' : 'Mis Compras y Pedidos'}
+                    📦 {mostrarTodosLosPedidos ? 'Gestión de Pedidos' : 'Mis Compras y Pedidos'}
                 </h2>
                 <button
-                    onClick={() => navigate('/catalogo')}
+                    onClick={() => navigate(esStaff ? obtenerRutaPanel(rolUsuario) : '/catalogo')}
                     style={{ backgroundColor: '#dc2626', color: 'white', border: 'none', padding: '0.6rem 1.2rem', borderRadius: '0.6rem', fontWeight: 'bold', cursor: 'pointer' }}
                 >
-                    Volver al Catálogo
+                    {esStaff ? '← Volver al panel' : 'Volver al Catálogo'}
                 </button>
             </div>
 
             <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
+                <div style={{ display: 'flex', gap: '.75rem', flexWrap: 'wrap', marginBottom: '1.25rem', background: '#09090b', padding: '1rem', border: '1px solid #27272a', borderRadius: '.75rem' }}>
+                    <input aria-label="Buscar pedido" placeholder="Buscar por número, cliente o ciudad" value={busquedaPedido} onChange={e => setBusquedaPedido(e.target.value)} style={{ flex: '1 1 260px', padding: '.7rem', borderRadius: '.5rem', background: '#18181b', color: 'white', border: '1px solid #3f3f46' }} />
+                    <select aria-label="Filtrar pedidos por estado" value={filtroEstado} onChange={e => setFiltroEstado(e.target.value)} style={{ padding: '.7rem', borderRadius: '.5rem', background: '#18181b', color: 'white', border: '1px solid #3f3f46' }}>
+                        <option value="TODOS">Todos los estados</option><option value="PENDIENTE">Pendientes</option><option value="APROBADO">Aprobados</option><option value="ENVIADO">Enviados</option><option value="ENTREGADO">Entregados</option><option value="RECHAZADO">Rechazados</option>
+                    </select>
+                    <span style={{ alignSelf: 'center', color: '#a1a1aa' }}>{pedidosFiltrados.length} pedidos</span>
+                </div>
                 {cargando ? (
                     <p style={{ color: '#a1a1aa', textAlign: 'center' }}>Cargando historial de pedidos...</p>
                 ) : pedidos.length === 0 ? (
@@ -254,7 +267,7 @@ const puedeGestionarPedidos = mostrarTodosLosPedidos;
                     </div>
                 ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-                        {pedidos.map((pedido) => {
+                        {pedidosFiltrados.map((pedido) => {
                             const resumenPedido = pedido.items || [];
 
                             return (
@@ -268,7 +281,7 @@ const puedeGestionarPedidos = mostrarTodosLosPedidos;
                                         </div>
                                         <span
                                             style={{
-                                                backgroundColor: pedido.estado === 'APROBADO' ? '#15803d' : '#b45309',
+                                                backgroundColor: estadoComercial(pedido.estado) === 'APROBADO' ? '#15803d' : estadoComercial(pedido.estado) === 'RECHAZADO' ? '#71717a' : '#b45309',
                                                 color: 'white',
                                                 padding: '0.2rem 0.6rem',
                                                 borderRadius: '0.4rem',
@@ -276,7 +289,7 @@ const puedeGestionarPedidos = mostrarTodosLosPedidos;
                                                 fontWeight: 'bold'
                                             }}
                                         >
-                                            {pedido.estado || 'PENDIENTE'}
+                                            {estadoComercial(pedido.estado) || 'PENDIENTE'}
                                         </span>
                                     </div>
 

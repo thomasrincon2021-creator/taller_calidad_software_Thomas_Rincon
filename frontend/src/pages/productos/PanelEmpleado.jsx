@@ -483,7 +483,7 @@ const obtenerStockCritico = (producto) => {
 
 
 // =====================================================
-// PANEL EMPLEADO
+// PANEL JEFE
 // =====================================================
 
 export default function PanelEmpleado() {
@@ -498,7 +498,12 @@ export default function PanelEmpleado() {
 
     const usuarioNombre =
         localStorage.getItem('usuarioNombre') ||
-        'Empleado';
+        'Jefe';
+
+    useEffect(() => {
+        const rol = localStorage.getItem('usuarioRol');
+        if (rol !== 'JEFE' && rol !== 'ADMIN') navigate(rol === 'EMPLEADO' ? '/panel-empleado' : '/catalogo', { replace: true });
+    }, [navigate]);
 
 
     // =================================================
@@ -798,7 +803,7 @@ export default function PanelEmpleado() {
                             color: '#dc2626'
                         }}
                     >
-                        {' '}EMPLEADO
+                        {' '}JEFE
                     </span>
                 </div>
 
@@ -899,7 +904,7 @@ export default function PanelEmpleado() {
                             fontWeight: '800'
                         }}
                     >
-                        Panel de Empleado
+                        Panel de Jefe
                     </h1>
 
                     <p

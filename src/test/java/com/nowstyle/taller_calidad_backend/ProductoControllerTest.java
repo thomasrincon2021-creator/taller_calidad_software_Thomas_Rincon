@@ -54,12 +54,16 @@ class ProductoControllerTest {
         Producto producto = new Producto();
         producto.setNombre("Camiseta");
         producto.setPrecio(50000.0);
+        producto.setCategoria("Camisetas");
+        producto.setTallasStock("M:5");
 
         when(productoRepository.save(producto))
                 .thenReturn(producto);
 
-        Producto resultado = productoController.guardarProducto(producto);
+        var respuesta = productoController.guardarProducto(producto);
 
+        assertEquals(200, respuesta.getStatusCode().value());
+        Producto resultado=(Producto) respuesta.getBody();
         assertNotNull(resultado);
         assertEquals("Camiseta", resultado.getNombre());
         assertEquals(50000.0, resultado.getPrecio());
@@ -98,11 +102,12 @@ class ProductoControllerTest {
         when(productoRepository.findById(id))
                 .thenReturn(Optional.of(existente));
 
-        when(productoRepository.save(existente))
+        when(productoRepository.saveAndFlush(existente))
                 .thenReturn(existente);
 
-        Producto resultado =
-                productoController.actualizarProducto(id, detalles);
+        var respuesta = productoController.actualizarProducto(id, detalles);
+        assertEquals(200, respuesta.getStatusCode().value());
+        Producto resultado=(Producto) respuesta.getBody();
 
         assertEquals("Camiseta nueva", resultado.getNombre());
         assertEquals("Nueva descripcion", resultado.getDescripcion());
@@ -113,7 +118,7 @@ class ProductoControllerTest {
         assertEquals("imagen", resultado.getImagen());
 
         verify(productoRepository).findById(id);
-        verify(productoRepository).save(existente);
+        verify(productoRepository).saveAndFlush(existente);
     }
 
     @Test
@@ -122,20 +127,17 @@ class ProductoControllerTest {
 
         Producto detalles = new Producto();
         detalles.setNombre("Producto nuevo");
+        detalles.setPrecio(1000.0);
+        detalles.setCategoria("Prueba");
+        detalles.setTallasStock("Única:1");
 
         when(productoRepository.findById(id))
                 .thenReturn(Optional.empty());
 
-        when(productoRepository.save(detalles))
-                .thenReturn(detalles);
-
-        Producto resultado =
-                productoController.actualizarProducto(id, detalles);
-
-        assertEquals(id, resultado.getId());
-        assertEquals("Producto nuevo", resultado.getNombre());
+        var respuesta = productoController.actualizarProducto(id, detalles);
+        assertEquals(404, respuesta.getStatusCode().value());
 
         verify(productoRepository).findById(id);
-        verify(productoRepository).save(detalles);
+        verify(productoRepository, never()).save(any());
     }
 }

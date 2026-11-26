@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { obtenerRutaPanel } from '../../services/panelNavigation';
 import '../../App.css';
 
 export default function CrearProducto() {
   const navigate = useNavigate();
 
   const [nombre, setNombre] = useState('');
+  const [codigoBarras, setCodigoBarras] = useState('');
   const [descripcion, setDescripcion] = useState('');
   const [categoria, setCategoria] = useState('Camisetas');
   const [color, setColor] = useState('Negro');
@@ -83,6 +85,7 @@ export default function CrearProducto() {
 
     const productoData = {
       nombre: nombre.trim(),
+      codigoBarras: codigoBarras.trim(),
       descripcion: descripcion.trim() || 'Diseño exclusivo.',
       categoria,
       color: color.trim() || 'Estándar',
@@ -96,9 +99,9 @@ export default function CrearProducto() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(productoData),
     })
-      .then(res => res.json())
-      .then(() => {
-        mostrarMensaje('¡Prenda guardada con éxito!', 'exito');
+      .then(async res => { const data=await res.json(); if(!res.ok) throw new Error(typeof data==='string'?data:(data.error||'No se pudo guardar el producto.')); return data; })
+      .then(data => {
+        mostrarMensaje(`¡Prenda guardada! Código de barras: ${data.codigoBarras}`, 'exito');
         limpiarFormulario();
       })
       .catch(() => {
@@ -108,6 +111,7 @@ export default function CrearProducto() {
 
   const limpiarFormulario = () => {
     setNombre('');
+    setCodigoBarras('');
     setDescripcion('');
     setPrecio('');
     setStockPorTalla({});
@@ -130,8 +134,8 @@ export default function CrearProducto() {
           <p style={{ margin: 0, color: '#a1a1aa' }}>Gestión de Prendas • Control por Tallas</p>
         </div>
         <div style={{ display: 'flex', gap: '0.75rem' }}>
-          <button onClick={() => navigate('/panel')} style={{ backgroundColor: '#27272a', border: '1px solid #3f3f46', color: '#fff', padding: '0.6rem 1.2rem', borderRadius: '0.5rem', cursor: 'pointer', fontWeight: 'bold' }}>
-            ← Panel
+          <button onClick={() => navigate(obtenerRutaPanel())} style={{ backgroundColor: '#27272a', border: '1px solid #3f3f46', color: '#fff', padding: '0.6rem 1.2rem', borderRadius: '0.5rem', cursor: 'pointer', fontWeight: 'bold' }}>
+            ← Volver al panel
           </button>
           <button onClick={() => navigate('/inventario')} style={{ backgroundColor: '#18181b', border: '1px solid #27272a', color: '#fff', padding: '0.6rem 1.2rem', borderRadius: '0.5rem', cursor: 'pointer', fontWeight: 'bold' }}>
             🛍️ Ver Inventario Activo
@@ -155,6 +159,11 @@ export default function CrearProducto() {
           </div>
 
           <div>
+            <label style={{ display: 'block', marginBottom: '0.4rem', color: '#a1a1aa', fontWeight: 'bold' }}>Código de barras (se genera automáticamente si lo dejas vacío)</label>
+            <input type="text" value={codigoBarras} onChange={e => setCodigoBarras(e.target.value)} placeholder="Código único del producto" style={{ width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid #27272a', backgroundColor: '#000', color: '#fff', boxSizing: 'border-box' }} />
+          </div>
+
+          <div>
             <label style={{ display: 'block', marginBottom: '0.4rem', color: '#a1a1aa', fontWeight: 'bold' }}>Descripción</label>
             <textarea value={descripcion} onChange={e => setDescripcion(e.target.value)} rows="3" style={{ width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid #27272a', backgroundColor: '#000', color: '#fff', boxSizing: 'border-box' }} />
           </div>
@@ -166,6 +175,7 @@ export default function CrearProducto() {
                 <option value="Camisetas">Camisetas</option>
                 <option value="Hoodies">Hoodies</option>
                 <option value="Oversize">Oversize</option>
+                <option value="Otros">Otros</option>
               </select>
             </div>
 

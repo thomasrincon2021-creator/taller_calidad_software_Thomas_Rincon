@@ -1,14 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { obtenerRutaPanel } from '../../services/panelNavigation';
 import '../../App.css';
 
 const TALLAS_DISPONIBLES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'];
 
 export default function InventarioPrendas() {
   const navigate = useNavigate();
+  const rolUsuario = localStorage.getItem('usuarioRol');
+  const puedeVerReporteStocks = ['ADMIN', 'JEFE'].includes(rolUsuario);
+  const [reporteStockAbierto, setReporteStockAbierto] = useState(false);
   const [productos, setProductos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [mensaje, setMensaje] = useState({ texto: '', tipo: '' });
+  const [productoEliminar, setProductoEliminar] = useState(null);
 
   // Estados para Filtros
   const [busqueda, setBusqueda] = useState('');
@@ -19,6 +24,7 @@ export default function InventarioPrendas() {
   const [productoEditar, setProductoEditar] = useState(null);
   const [editNombre, setEditNombre] = useState('');
   const [editDescripcion, setEditDescripcion] = useState('');
+  const [editCodigoBarras, setEditCodigoBarras] = useState('');
   const [editCategoria, setEditCategoria] = useState('');
   const [editColor, setEditColor] = useState('');
   const [editPrecio, setEditPrecio] = useState('');
@@ -67,6 +73,7 @@ export default function InventarioPrendas() {
   // Abrir modal con los datos cargados y tallas parseadas
   const abrirEditar = (prod) => {
     setProductoEditar(prod);
+    setEditCodigoBarras(prod.codigoBarras || '');
     setEditNombre(prod.nombre || '');
     setEditDescripcion(prod.descripcion || '');
     setEditCategoria(prod.categoria || 'Camisetas');
@@ -143,6 +150,7 @@ const handleStockChange = (talla, valor) => {
       ...productoEditar,
       nombre: editNombre.trim(),
       descripcion: editDescripcion.trim(),
+      codigoBarras: editCodigoBarras.trim(),
       categoria: editCategoria,
       color: editColor.trim(),
       precio: precioNum,
@@ -155,28 +163,36 @@ const handleStockChange = (talla, valor) => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(productoActualizado)
     })
-      .then(res => res.json())
+      .then(async res => {
+        const raw = await res.text();
+        let data;
+        try { data = JSON.parse(raw); } catch { data = raw; }
+        if (!res.ok) throw new Error(typeof data === 'string' ? data : [data.error, data.details || data.message].filter(Boolean).join(' — ') || `Error HTTP ${res.status}`);
+        return data;
+      })
       .then(data => {
+        if (!data?.id) throw new Error('El servidor no devolvió el producto actualizado.');
         setProductos(productos.map(p => p.id === data.id ? data : p));
         setProductoEditar(null);
         mostrarMensaje('¡Prenda actualizada con éxito!', 'exito');
       })
-      .catch(() => {
-        mostrarMensaje('Error al actualizar en el servidor.', 'error');
+      .catch((error) => {
+        mostrarMensaje(String(error?.message || error || 'No se pudo actualizar el producto. Verifica que el backend esté activo.'), 'error');
       });
   };
 
-  const handleEliminar = (id) => {
-    if (!window.confirm('¿Eliminar esta prenda del catálogo?')) return;
-
-    fetch(`http://localhost:8080/api/productos/${id}`, { method: 'DELETE' })
-      .then(() => {
-        setProductos(productos.filter(p => p.id !== id));
-        mostrarMensaje('Prenda eliminada.', 'exito');
-      })
-      .catch(() => {
-        mostrarMensaje('Error al eliminar.', 'error');
-      });
+  const handleEliminar = async () => {
+    if (!productoEliminar) return;
+    try {
+      const response = await fetch(`http://localhost:8080/api/productos/${productoEliminar.id}`, { method: 'DELETE' });
+      if (!response.ok) throw new Error((await response.text()) || `Error HTTP ${response.status}`);
+      setProductos(actuales => actuales.filter(p => p.id !== productoEliminar.id));
+      mostrarMensaje('Producto eliminado del catálogo.', 'exito');
+    } catch (error) {
+      mostrarMensaje(error.message || 'No se pudo eliminar el producto.', 'error');
+    } finally {
+      setProductoEliminar(null);
+    }
   };
 
   const mostrarMensaje = (texto, tipo) => {
@@ -200,15 +216,34 @@ const handleStockChange = (talla, valor) => {
 
   return (
     <div style={{ minHeight: '100vh', backgroundColor: '#000', color: '#fff', padding: '2rem' }}>
+      {reporteStockAbierto && (
+        <div role="presentation" onClick={() => setReporteStockAbierto(false)} style={{ position: 'fixed', inset: 0, zIndex: 1200, display: 'grid', placeItems: 'center', padding: 'clamp(8px,2vw,24px)', background: 'rgba(0,0,0,.82)', backdropFilter: 'blur(5px)' }}>
+          <section role="dialog" aria-modal="true" aria-label="Reporte de stocks críticos" onClick={event => event.stopPropagation()} style={{ width: 'min(1500px, 100%)', height: 'min(92vh, 1000px)', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#09090b', border: '1px solid #3f3f46', borderRadius: 16, boxShadow: '0 30px 100px rgba(0,0,0,.65)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, padding: '12px 18px', borderBottom: '1px solid #27272a' }}>
+              <div><strong>Reporte de stocks críticos</strong><div style={{ color: '#a1a1aa', fontSize: 12, marginTop: 3 }}>Consulta y filtra las existencias bajas por talla.</div></div>
+              <button type="button" aria-label="Cerrar reporte" onClick={() => setReporteStockAbierto(false)} style={{ background: '#27272a', color: '#fff', border: '1px solid #3f3f46', borderRadius: 8, padding: '8px 12px', cursor: 'pointer', fontSize: 18 }}>×</button>
+            </div>
+            <iframe title="Reporte de stocks críticos" src="http://127.0.0.1:8000/reporte-stock/" style={{ flex: 1, width: '100%', border: 0, background: '#080809' }} />
+          </section>
+        </div>
+      )}
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem', borderBottom: '1px solid #27272a', paddingBottom: '1rem' }}>
         <div>
           <h1 style={{ margin: 0, fontWeight: 900 }}>NOWSTYLE</h1>
           <p style={{ margin: 0, color: '#a1a1aa' }}>Inventario General y Gestión</p>
         </div>
         <div style={{ display: 'flex', gap: '0.75rem' }}>
+          <button onClick={() => navigate(obtenerRutaPanel())} style={{ backgroundColor: '#27272a', border: '1px solid #3f3f46', color: '#fff', padding: '0.6rem 1.2rem', borderRadius: '0.5rem', cursor: 'pointer', fontWeight: 'bold' }}>
+            ← Volver al panel
+          </button>
           <button onClick={() => navigate('/crear-producto')} style={{ backgroundColor: '#dc2626', border: 'none', color: '#fff', padding: '0.6rem 1.2rem', borderRadius: '0.5rem', cursor: 'pointer', fontWeight: 'bold' }}>
             + Crear Nueva Prenda
           </button>
+          {puedeVerReporteStocks && (
+            <button type="button" onClick={() => setReporteStockAbierto(true)} style={{ display: 'inline-flex', alignItems: 'center', backgroundColor: '#27272a', border: '1px solid #3f3f46', color: '#fff', padding: '0.6rem 1.2rem', borderRadius: '0.5rem', cursor: 'pointer', fontWeight: 'bold' }}>
+              Reporte de stocks críticos
+            </button>
+          )}
           <button onClick={() => navigate('/catalogo')} style={{ backgroundColor: '#27272a', border: '1px solid #3f3f46', color: '#fff', padding: '0.6rem 1.2rem', borderRadius: '0.5rem', cursor: 'pointer', fontWeight: 'bold' }}>
             Ir a la Tienda 🛒
           </button>
@@ -272,6 +307,7 @@ const handleStockChange = (talla, valor) => {
                         <div>
                           <strong style={{ display: 'block', fontSize: '1rem' }}>{prod.nombre}</strong>
                           <span style={{ fontSize: '0.8rem', color: '#a1a1aa' }}>{prod.descripcion}</span>
+                          <span style={{ display: 'block', marginTop: 4, color: '#f87171', fontSize: '0.75rem' }}>Código: {prod.codigoBarras || 'Pendiente'}</span>
                         </div>
                       </div>
                     </td>
@@ -292,7 +328,7 @@ const handleStockChange = (talla, valor) => {
                         <button onClick={() => abrirEditar(prod)} style={{ background: '#3b82f6', color: '#fff', border: 'none', padding: '0.5rem 0.8rem', borderRadius: '0.4rem', cursor: 'pointer', fontWeight: 'bold' }}>
                           ✏️ Editar
                         </button>
-                        <button onClick={() => handleEliminar(prod.id)} style={{ background: '#ef4444', color: '#fff', border: 'none', padding: '0.5rem 0.8rem', borderRadius: '0.4rem', cursor: 'pointer', fontWeight: 'bold' }}>
+                        <button onClick={() => setProductoEliminar(prod)} style={{ background: '#ef4444', color: '#fff', border: 'none', padding: '0.5rem 0.8rem', borderRadius: '0.4rem', cursor: 'pointer', fontWeight: 'bold' }}>
                           🗑️ Eliminar
                         </button>
                       </div>
@@ -305,6 +341,17 @@ const handleStockChange = (talla, valor) => {
         )}
       </main>
 
+      {productoEliminar && (
+        <div role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setProductoEliminar(null); }} style={{ position: 'fixed', inset: 0, zIndex: 1100, background: 'rgba(0,0,0,.78)', backdropFilter: 'blur(5px)', display: 'grid', placeItems: 'center', padding: 20 }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="confirmar-eliminar-titulo" style={{ width: 'min(440px, 100%)', textAlign: 'center', background: '#09090b', color: '#fff', border: '1px solid #3f3f46', borderRadius: 18, padding: '32px 28px', boxShadow: '0 24px 90px #000' }}>
+            <div style={{ margin: '0 auto 16px', width: 58, height: 58, borderRadius: '50%', background: '#3f1115', color: '#f87171', display: 'grid', placeItems: 'center', fontSize: 26 }}>⌫</div>
+            <h2 id="confirmar-eliminar-titulo" style={{ margin: '0 0 10px' }}>¿Eliminar esta prenda?</h2>
+            <p style={{ color: '#a1a1aa', lineHeight: 1.5, margin: '0 0 24px' }}><strong style={{ color: '#fff' }}>{productoEliminar.nombre}</strong> dejará de aparecer en el catálogo.</p>
+            <div style={{ display: 'flex', gap: 12 }}><button onClick={() => setProductoEliminar(null)} style={{ flex: 1, background: '#27272a', color: '#fff', border: '1px solid #3f3f46', borderRadius: 9, padding: 12, fontWeight: 700, cursor: 'pointer' }}>Conservar prenda</button><button onClick={handleEliminar} style={{ flex: 1, background: '#dc2626', color: '#fff', border: 0, borderRadius: 9, padding: 12, fontWeight: 800, cursor: 'pointer' }}>Sí, eliminar</button></div>
+          </section>
+        </div>
+      )}
+
       {/* MODAL PARA ACTUALIZAR PRENDA (NUEVA INTERFAZ DE TALLAS) */}
       {productoEditar && (
         <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.85)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 999 }}>
@@ -314,6 +361,11 @@ const handleStockChange = (talla, valor) => {
               <div>
                 <label style={{ fontSize: '0.85rem', color: '#a1a1aa' }}>Nombre:</label>
                 <input type="text" value={editNombre} onChange={e => setEditNombre(e.target.value)} required style={{ width: '100%', padding: '0.5rem', borderRadius: '0.4rem', border: '1px solid #27272a', backgroundColor: '#000', color: '#fff', boxSizing: 'border-box' }} />
+              </div>
+
+              <div>
+                <label style={{ fontSize: '0.85rem', color: '#a1a1aa' }}>Código de barras (único):</label>
+                <input type="text" value={editCodigoBarras} onChange={e => setEditCodigoBarras(e.target.value)} placeholder="Se genera automáticamente" style={{ width: '100%', padding: '0.6rem', borderRadius: '0.4rem', border: '1px solid #27272a', backgroundColor: '#000', color: '#fff', boxSizing: 'border-box' }} />
               </div>
 
               <div>
@@ -328,6 +380,7 @@ const handleStockChange = (talla, valor) => {
                     <option value="Camisetas">Camisetas</option>
                     <option value="Hoodies">Hoodies</option>
                     <option value="Oversize">Oversize</option>
+                    <option value="Otros">Otros</option>
                   </select>
                 </div>
                 <div style={{ flex: 1 }}>

@@ -7,11 +7,18 @@ import java.io.BufferedReader;
 import java.io.StringReader;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 import jakarta.servlet.http.HttpServletRequest;
+import com.nowstyle.taller_calidad_backend.config.AuthorizationInterceptor;
+import com.nowstyle.taller_calidad_backend.service.AuthSessionService;
+import com.nowstyle.taller_calidad_backend.dto.UsuarioResponseDTO;
+import com.nowstyle.taller_calidad_backend.dto.LoginResponseDTO;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import java.time.Instant;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,6 +46,27 @@ import com.nowstyle.taller_calidad_backend.service.EmailService;
 @ExtendWith(MockitoExtension.class)
 class ControllersTest {
 
+    private Map<String, Object> datosEnvioBogota() {
+        return Map.of(
+                "tipoEnvio", "BOGOTA",
+                "departamentoEnvio", "Bogotá D.C.",
+                "ciudadEnvio", "Bogotá",
+                "direccionEnvio", "Calle 10 # 10-10",
+                "nombreDestinatario", "Cliente de prueba",
+                "telefonoEnvio", "3001234567",
+                "documentoEnvio", "1234567890",
+                "barrioEnvio", "La Candelaria",
+                "indicacionesEnvio", ""
+        );
+    }
+
+    private HttpServletRequest pedidoRequest(String email) {
+        HttpServletRequest request=mock(HttpServletRequest.class);
+        when(request.getAttribute(AuthorizationInterceptor.SESSION)).thenReturn(
+                new AuthSessionService.Session(1L, email, "CLIENTE", Instant.now().plusSeconds(3600)));
+        return request;
+    }
+
     // =========================================================
     // PRODUCTO CONTROLLER
     // =========================================================
@@ -58,6 +86,9 @@ class ControllersTest {
 
     @Mock
     private EmailService emailService;
+
+    @Mock private PasswordEncoder passwordEncoder;
+    @Mock private AuthSessionService authSessionService;
 
     @InjectMocks
     private UsuarioController usuarioController;
@@ -125,13 +156,16 @@ class ControllersTest {
         Producto producto = new Producto();
         producto.setNombre("Camiseta");
         producto.setPrecio(50000.0);
+        producto.setCategoria("Camisetas");
+        producto.setTallasStock("M:5");
 
         when(productoRepository.save(producto))
                 .thenReturn(producto);
 
-        Producto resultado =
-                productoController.guardarProducto(producto);
+        ResponseEntity<?> respuesta=productoController.guardarProducto(producto);
 
+        assertEquals(200, respuesta.getStatusCode().value(), String.valueOf(respuesta.getBody()));
+        Producto resultado=(Producto) respuesta.getBody();
         assertEquals("Camiseta", resultado.getNombre());
         assertEquals(50000.0, resultado.getPrecio());
 
@@ -155,6 +189,9 @@ class ControllersTest {
 
         Producto detalles = new Producto();
         detalles.setNombre("Nuevo");
+        detalles.setPrecio(1000.0);
+        detalles.setCategoria("Prueba");
+        detalles.setTallasStock("Única:1");
         detalles.setDescripcion("Descripcion");
         detalles.setCategoria("Camisetas");
         detalles.setColor("Negro");
@@ -165,11 +202,12 @@ class ControllersTest {
         when(productoRepository.findById(1L))
                 .thenReturn(Optional.of(existente));
 
-        when(productoRepository.save(existente))
+        when(productoRepository.saveAndFlush(existente))
                 .thenReturn(existente);
 
-        Producto resultado =
-                productoController.actualizarProducto(1L, detalles);
+        ResponseEntity<?> respuesta=productoController.actualizarProducto(1L, detalles);
+        assertEquals(200, respuesta.getStatusCode().value(), String.valueOf(respuesta.getBody()));
+        Producto resultado=(Producto) respuesta.getBody();
 
         assertEquals("Nuevo", resultado.getNombre());
         assertEquals("Descripcion", resultado.getDescripcion());
@@ -185,18 +223,15 @@ class ControllersTest {
 
         Producto detalles = new Producto();
         detalles.setNombre("Nuevo");
+        detalles.setPrecio(1000.0);
+        detalles.setCategoria("Prueba");
+        detalles.setTallasStock("Única:1");
 
         when(productoRepository.findById(99L))
                 .thenReturn(Optional.empty());
 
-        when(productoRepository.save(detalles))
-                .thenReturn(detalles);
-
-        Producto resultado =
-                productoController.actualizarProducto(99L, detalles);
-
-        assertEquals(99L, resultado.getId());
-        assertEquals("Nuevo", resultado.getNombre());
+        ResponseEntity<?> respuesta=productoController.actualizarProducto(99L, detalles);
+        assertEquals(404, respuesta.getStatusCode().value());
     }
 
     // =========================================================
@@ -216,7 +251,7 @@ class ControllersTest {
                 usuarioController.obtenerTodosLosUsuarios();
 
         assertEquals(200, respuesta.getStatusCode().value());
-        assertEquals(List.of(usuario), respuesta.getBody());
+        assertEquals(List.of(UsuarioResponseDTO.from(usuario)), respuesta.getBody());
     }
 
     @Test
@@ -232,7 +267,7 @@ class ControllersTest {
                 usuarioController.obtenerUsuarioPorId(1L);
 
         assertEquals(200, respuesta.getStatusCode().value());
-        assertEquals(usuario, respuesta.getBody());
+        assertEquals(UsuarioResponseDTO.from(usuario), respuesta.getBody());
     }
 
     @Test
@@ -358,6 +393,7 @@ class ControllersTest {
         Map<String, Object> usuarioData =
                 Map.of(
                     "usuario", "Thomas",
+                    "nombreCompleto", "Thomas Rincon",
                     "telefono", "+57 3000000000",
                     "password", "12345678"
                 );
@@ -379,12 +415,13 @@ class ControllersTest {
 
         when(usuarioRepository.save(any(Usuario.class)))
                 .thenReturn(guardado);
+        when(passwordEncoder.encode("12345678")).thenReturn("$2b$hashed-password");
 
         ResponseEntity<?> respuesta =
                 usuarioController.verificarYGuardar(payload);
 
         assertEquals(200, respuesta.getStatusCode().value());
-        assertEquals(guardado, respuesta.getBody());
+        assertEquals(UsuarioResponseDTO.from(guardado), respuesta.getBody());
     }
 
     @Test
@@ -424,12 +461,16 @@ class ControllersTest {
 
         when(usuarioRepository.findByEmail("thomas@gmail.com"))
                 .thenReturn(Optional.of(usuario));
+        when(passwordEncoder.matches("12345678", "12345678")).thenReturn(true);
+        when(authSessionService.create(usuario)).thenReturn("token-de-prueba");
 
         ResponseEntity<?> respuesta =
                 usuarioController.loginUsuario(usuario);
 
         assertEquals(200, respuesta.getStatusCode().value());
-        assertEquals(usuario, respuesta.getBody());
+        LoginResponseDTO loginResponse=(LoginResponseDTO) respuesta.getBody();
+        assertEquals("token-de-prueba", loginResponse.token());
+        assertEquals("thomas@gmail.com", loginResponse.email());
     }
 
     @Test
@@ -451,6 +492,8 @@ class ControllersTest {
 
         when(usuarioRepository.findByNombreUsuario("Thomas"))
                 .thenReturn(Optional.of(usuario));
+        when(passwordEncoder.matches("12345678", "12345678")).thenReturn(true);
+        when(authSessionService.create(usuario)).thenReturn("token-de-prueba");
 
         ResponseEntity<?> respuesta =
                 usuarioController.loginUsuario(login);
@@ -472,6 +515,7 @@ class ControllersTest {
 
         when(usuarioRepository.findByEmail("thomas@gmail.com"))
                 .thenReturn(Optional.of(usuario));
+        when(passwordEncoder.matches("12345678", "12345678")).thenReturn(true);
 
         ResponseEntity<?> respuesta =
                 usuarioController.loginUsuario(usuario);
@@ -495,6 +539,7 @@ class ControllersTest {
 
         when(usuarioRepository.findByEmail("thomas@gmail.com"))
                 .thenReturn(Optional.of(usuario));
+        when(passwordEncoder.matches("incorrecta", "12345678")).thenReturn(false);
 
         ResponseEntity<?> respuesta =
                 usuarioController.loginUsuario(login);
@@ -599,6 +644,7 @@ class ControllersTest {
 
         when(usuarioRepository.save(usuario))
                 .thenReturn(usuario);
+        when(passwordEncoder.encode("abcdefgh")).thenReturn("$2b$hashed-password");
 
         ResponseEntity<?> respuesta =
                 usuarioController.actualizarPassword(
@@ -610,7 +656,7 @@ class ControllersTest {
                 );
 
         assertEquals(200, respuesta.getStatusCode().value());
-        assertEquals("abcdefgh", usuario.getPassword());
+        assertEquals("$2b$hashed-password", usuario.getPassword());
     }
 
     @Test
@@ -901,6 +947,8 @@ class ControllersTest {
 
         when(pedidoRepository.existsById(1L))
                 .thenReturn(true);
+        when(request.getAttribute(AuthorizationInterceptor.SESSION)).thenReturn(
+                new AuthSessionService.Session(1L, "cliente@gmail.com", "CLIENTE", Instant.now().plusSeconds(3600)));
 
         MensajePedido guardado =
                 new MensajePedido();
@@ -970,6 +1018,8 @@ class ControllersTest {
 
         when(pedidoRepository.existsById(1L))
                 .thenReturn(false);
+        when(request.getAttribute(AuthorizationInterceptor.SESSION)).thenReturn(
+                new AuthSessionService.Session(1L, "cliente@gmail.com", "CLIENTE", Instant.now().plusSeconds(3600)));
 
         ResponseEntity<?> respuesta =
                 pedidoController.enviarMensaje(
@@ -1041,17 +1091,14 @@ class ControllersTest {
         when(pedidoRepository.findById(1L))
                 .thenReturn(Optional.of(pedido));
 
-        when(pedidoRepository.save(pedido))
-                .thenReturn(pedido);
-
         ResponseEntity<?> respuesta =
                 pedidoController.actualizarEstado(
                     1L,
                     Map.of("estado", "pagado")
                 );
 
-        assertEquals(200, respuesta.getStatusCode().value());
-        assertEquals("PAGADO", pedido.getEstado());
+        assertEquals(400, respuesta.getStatusCode().value());
+        assertEquals("PENDIENTE", pedido.getEstado());
     }
 
     // =========================================================
@@ -1062,9 +1109,7 @@ class ControllersTest {
     void crearPreferenciaCarritoVacio() {
 
         ResponseEntity<?> respuesta =
-                pagoController.crearPreferencia(
-                    Collections.emptyMap()
-                );
+                pagoController.crearPreferencia(Collections.emptyMap(), mock(HttpServletRequest.class));
 
         assertEquals(400, respuesta.getStatusCode().value());
     }
@@ -1084,16 +1129,14 @@ class ControllersTest {
                     "items", List.of(item),
                     "usuarioEmail", "cliente@gmail.com"
                 );
+        orden = new HashMap<>(orden);
+        orden.putAll(datosEnvioBogota());
 
-        when(usuarioRepository.findByEmail(
-                "cliente@gmail.com"
-        )).thenReturn(Optional.empty());
-
-        when(productoRepository.findById(99L))
+        when(productoRepository.findByIdForUpdate(99L))
                 .thenReturn(Optional.empty());
 
         ResponseEntity<?> respuesta =
-                pagoController.crearPreferencia(orden);
+                pagoController.crearPreferencia(orden, pedidoRequest("cliente@gmail.com"));
 
         assertEquals(400, respuesta.getStatusCode().value());
     }
@@ -1104,6 +1147,7 @@ class ControllersTest {
         Producto producto = new Producto();
         producto.setId(1L);
         producto.setNombre("Camiseta");
+        producto.setPrecio(50000.0);
         producto.setTallasStock("M:1");
 
         Map<String, Object> item =
@@ -1122,16 +1166,18 @@ class ControllersTest {
                     "costoEnvio", 6000.0,
                     "total", 56000.0
                 );
+        orden = new HashMap<>(orden);
+        orden.putAll(datosEnvioBogota());
 
         when(usuarioRepository.findByEmail(
                 "cliente@gmail.com"
         )).thenReturn(Optional.empty());
 
-        when(productoRepository.findById(1L))
+        when(productoRepository.findByIdForUpdate(1L))
                 .thenReturn(Optional.of(producto));
 
         ResponseEntity<?> respuesta =
-                pagoController.crearPreferencia(orden);
+                pagoController.crearPreferencia(orden, pedidoRequest("cliente@gmail.com"));
 
         assertEquals(400, respuesta.getStatusCode().value());
     }
@@ -1142,6 +1188,7 @@ class ControllersTest {
         Producto producto = new Producto();
         producto.setId(1L);
         producto.setNombre("Camiseta");
+        producto.setPrecio(50000.0);
         producto.setTallasStock("M:5");
 
         Map<String, Object> item =
@@ -1167,44 +1214,29 @@ class ControllersTest {
                     "costoEnvio", 6000.0,
                     "total", 56000.0
                 );
+        orden = new HashMap<>(orden);
+        orden.putAll(datosEnvioBogota());
 
         when(usuarioRepository.findByEmail(
                 "cliente@gmail.com"
         )).thenReturn(Optional.empty());
 
-        when(productoRepository.findById(1L))
+        when(productoRepository.findByIdForUpdate(1L))
                 .thenReturn(Optional.of(producto));
 
-        when(productoRepository.save(producto))
-                .thenReturn(producto);
-
-        Pedido pedido = new Pedido();
+        Pedido pedido=new Pedido();
         pedido.setId(10L);
-
-        when(pedidoRepository.save(
-                any(Pedido.class)
-        )).thenReturn(pedido);
-
-        when(mensajePedidoRepository.save(
-                any(MensajePedido.class)
-        )).thenAnswer(
-            invocation -> invocation.getArgument(0)
-        );
+        when(pedidoRepository.save(any(Pedido.class))).thenReturn(pedido);
+        when(mensajePedidoRepository.save(any(MensajePedido.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         ResponseEntity<?> respuesta =
-                pagoController.crearPreferencia(orden);
+                pagoController.crearPreferencia(orden, pedidoRequest("cliente@gmail.com"));
 
-        assertEquals(200, respuesta.getStatusCode().value());
+        assertEquals(200, respuesta.getStatusCode().value(), String.valueOf(respuesta.getBody()));
         assertEquals("M:4", producto.getTallasStock());
-
-        verify(productoRepository)
-                .save(producto);
-
-        verify(pedidoRepository, atLeastOnce())
-                .save(any(Pedido.class));
-
-        verify(mensajePedidoRepository, atLeastOnce())
-                .save(any(MensajePedido.class));
+        assertEquals(true, ((Map<?,?>) respuesta.getBody()).get("demo"));
+        verify(pedidoRepository, atLeastOnce()).save(any(Pedido.class));
+        verify(mensajePedidoRepository, atLeastOnce()).save(any(MensajePedido.class));
     }
 
     @Test
@@ -1213,6 +1245,7 @@ class ControllersTest {
         Producto producto = new Producto();
         producto.setId(2L);
         producto.setNombre("Pantalón");
+        producto.setPrecio(100000.0);
         producto.setTallasStock("M:5");
 
         Usuario usuario = new Usuario();
@@ -1238,37 +1271,44 @@ class ControllersTest {
                     "costoEnvio", 6000.0,
                     "total", 106000.0
                 );
+        orden = new HashMap<>(orden);
+        orden.putAll(datosEnvioBogota());
 
         when(usuarioRepository.findByEmail(
                 "cliente@gmail.com"
         )).thenReturn(Optional.of(usuario));
 
-        when(productoRepository.findById(2L))
+        when(productoRepository.findByIdForUpdate(2L))
                 .thenReturn(Optional.of(producto));
 
-        when(productoRepository.save(producto))
-                .thenReturn(producto);
-
-        Pedido pedido = new Pedido();
+        Pedido pedido=new Pedido();
         pedido.setId(20L);
-
-        when(pedidoRepository.save(
-                any(Pedido.class)
-        )).thenReturn(pedido);
-
-        when(mensajePedidoRepository.save(
-                any(MensajePedido.class)
-        )).thenAnswer(
-            invocation -> invocation.getArgument(0)
-        );
+        when(pedidoRepository.save(any(Pedido.class))).thenReturn(pedido);
+        when(mensajePedidoRepository.save(any(MensajePedido.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         ResponseEntity<?> respuesta =
-                pagoController.crearPreferencia(orden);
+                pagoController.crearPreferencia(orden, pedidoRequest("cliente@gmail.com"));
 
-        assertEquals(200, respuesta.getStatusCode().value());
+        assertEquals(200, respuesta.getStatusCode().value(), String.valueOf(respuesta.getBody()));
         assertFalse(usuario.getCuponPrimeraCompra());
+        verify(usuarioRepository).save(usuario);
+    }
 
-        verify(usuarioRepository)
-                .save(usuario);
+    @Test
+    void confirmarPedidoDemoSoloMarcaAprobacionSimulada() {
+        Pedido pedido=new Pedido();
+        pedido.setId(31L);
+        pedido.setUsuarioEmail("cliente@gmail.com");
+        pedido.setModoPago("SIMULADO");
+        pedido.setEstado("PENDIENTE");
+        when(pedidoRepository.findByIdForUpdate(31L)).thenReturn(Optional.of(pedido));
+        when(pedidoRepository.save(pedido)).thenReturn(pedido);
+
+        ResponseEntity<?> respuesta=pagoController.confirmarPedidoDemo(31L,
+                Map.of("resultado","APROBAR"), pedidoRequest("cliente@gmail.com"));
+
+        assertEquals(200,respuesta.getStatusCode().value());
+        assertEquals("APROBADO_SIMULADO",pedido.getEstado());
+        assertEquals("SIMULADO",pedido.getModoPago());
     }
 }

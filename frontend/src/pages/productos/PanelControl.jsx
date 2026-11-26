@@ -695,6 +695,10 @@ export default function PanelControl() {
     useState('');
 
   useEffect(() => {
+    if (usuarioRol !== 'ADMIN') {
+      navigate(usuarioRol === 'JEFE' ? '/panel-jefe' : '/panel-empleado', { replace: true });
+      return;
+    }
     obtenerProductos()
       .then(data => {
         setProductos(data || []);
@@ -708,7 +712,7 @@ export default function PanelControl() {
 
         setLoading(false);
       });
-  }, []);
+  }, [usuarioRol, navigate]);
 
   // =========================================================
   // CÁLCULOS DEL PANEL
@@ -1604,6 +1608,10 @@ export default function PanelControl() {
             </div>
           </button>
 
+
+          <button type="button" onClick={() => navigate('/registro-actividad')} style={{ ...estiloTarjeta, backgroundColor: '#18181b', border: '1px solid #27272a' }}>
+            <span style={{ fontSize: '1.8rem' }}>🕘</span><div><div style={{ fontWeight: 800 }}>Registro de actividad</div><small style={{ color: '#a1a1aa' }}>Ver quién creó, editó o eliminó productos</small></div>
+          </button>
 
           {/* GESTIÓN DE USUARIOS */}
 

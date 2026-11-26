@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { obtenerRutaPanel } from '../../services/panelNavigation';
 
 export default function GestionUsuarios() {
   const navigate = useNavigate();
@@ -52,8 +53,13 @@ export default function GestionUsuarios() {
   };
 
   useEffect(() => {
+    if (localStorage.getItem('usuarioRol') !== 'ADMIN') {
+      const rol = localStorage.getItem('usuarioRol');
+      navigate(rol === 'JEFE' ? '/panel-jefe' : '/panel-empleado', { replace: true });
+      return;
+    }
     cargarUsuarios();
-  }, []);
+  }, [navigate]);
 
   // =========================================================
   // HELPERS
@@ -110,10 +116,11 @@ export default function GestionUsuarios() {
       return;
     }
 
-    // Solo CLIENTE y EMPLEADO
+    // Los perfiles operativos disponibles para asignación
     if (
       nuevoRol !== 'CLIENTE' &&
-      nuevoRol !== 'EMPLEADO'
+      nuevoRol !== 'EMPLEADO' &&
+      nuevoRol !== 'JEFE'
     ) {
       return;
     }
@@ -357,7 +364,7 @@ export default function GestionUsuarios() {
 
         <button
           onClick={() =>
-            navigate('/panel')
+            navigate(obtenerRutaPanel())
           }
           style={{
             backgroundColor: '#27272a',
@@ -369,7 +376,7 @@ export default function GestionUsuarios() {
             fontWeight: 'bold'
           }}
         >
-          ← Panel de Control
+          ← Volver al panel
         </button>
 
       </nav>
@@ -766,6 +773,7 @@ export default function GestionUsuarios() {
                                 <option value="EMPLEADO">
                                   EMPLEADO
                                 </option>
+                                <option value="JEFE">JEFE</option>
 
                               </select>
 

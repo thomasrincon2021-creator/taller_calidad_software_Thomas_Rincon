@@ -1,8 +1,13 @@
-import React from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import '../../App.css';
 
 export default function ProductosAdmin() {
+  const [productos, setProductos] = useState([]);
+  const navigate = useNavigate();
+  useEffect(() => {
+    fetch('http://localhost:8080/api/productos').then(r => r.ok ? r.json() : []).then(setProductos).catch(() => setProductos([]));
+  }, []);
   return (
     <div>
       <nav className="navbar">
@@ -34,8 +39,12 @@ export default function ProductosAdmin() {
       <section className="products-section" id="catalogo">
         <h2 className="section-title">Nuestra Colección</h2>
         
-        <div className="products-grid">
-          
+        <div className="products-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 290px))', justifyContent: 'center', gap: '1.25rem' }}>
+          {productos.length ? productos.map(producto => <article className="product-card" key={producto.id}>
+            <div className="product-image-wrapper" style={{ height: 200 }}>{producto.imagen ? <img src={producto.imagen} alt={producto.nombre} /> : <div className="product-name">NowStyle</div>}</div>
+            <div className="product-info"><div className="product-name">{producto.nombre}</div><div className="product-prices"><span className="current-price">${Number(producto.precio || 0).toLocaleString('es-CO')}</span></div><button className="btn-hero-primary" onClick={() => navigate(localStorage.getItem('authToken') ? '/catalogo' : '/login')}>Inicia sesión para comprar</button></div>
+          </article>) : <p style={{ gridColumn: '1 / -1', textAlign: 'center' }}>Cargando productos del catálogo…</p>}
+          {/*
           <div className="product-card">
             <div className="product-image-wrapper">
               <img src="https://images.unsplash.com/photo-1556905055-8f358a7a47b2?auto=format&fit=crop&w=600&q=80" alt="Oversized Hoodie" />
@@ -91,6 +100,7 @@ export default function ProductosAdmin() {
             </div>
           </div>
 
+          */}
         </div>
       </section>
 

@@ -77,7 +77,7 @@ class EmailServiceTest {
         when(mailSender.createMimeMessage())
                 .thenThrow(new RuntimeException("Error de correo"));
 
-        assertDoesNotThrow(() ->
+        assertThrows(IllegalStateException.class, () ->
                 emailService.enviarCodigoRegistro("cliente@gmail.com")
         );
 
@@ -85,8 +85,7 @@ class EmailServiceTest {
 
         Map<String, String> codigos = obtenerCodigosPendientes();
 
-        assertTrue(codigos.containsKey("cliente@gmail.com"));
-        assertNotNull(codigos.get("cliente@gmail.com"));
+        assertFalse(codigos.containsKey("cliente@gmail.com"));
     }
 
     @Test

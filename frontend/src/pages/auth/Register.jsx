@@ -4,6 +4,7 @@ import '../../App.css';
 
 export default function Register() {
   const [usuario, setUsuario] = useState('');
+  const [nombreCompleto, setNombreCompleto] = useState('');
   const [email, setEmail] = useState('');
   const [telefono, setTelefono] = useState('');
   const [password, setPassword] = useState('');
@@ -34,7 +35,7 @@ export default function Register() {
       const response = await fetch('http://localhost:8080/api/usuarios/registro', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ usuario, email, telefono: telefonoCompleto, password }),
+        body: JSON.stringify({ usuario, nombreCompleto, email, telefono: telefonoCompleto, password }),
       });
 
       if (response.ok) {
@@ -63,7 +64,7 @@ export default function Register() {
         body: JSON.stringify({
           email,
           codigo: codigoIngresado,
-          usuarioData: { usuario, email, telefono: telefonoCompleto, password }
+          usuarioData: { usuario, nombreCompleto, email, telefono: telefonoCompleto, password }
         }),
       });
 
@@ -98,8 +99,12 @@ export default function Register() {
         {!pasoVerificacion ? (
           <form onSubmit={handleSolicitarCodigo} className="auth-form">
             <div className="auth-group">
-              <label>Usuario</label>
-              <input type="text" value={usuario} onChange={(e) => setUsuario(e.target.value)} required placeholder="Ej: JuanPerez99" />
+              <label>Nombre completo</label>
+              <input type="text" value={nombreCompleto} onChange={(e) => setNombreCompleto(e.target.value)} required minLength={5} maxLength={100} placeholder="Ej: Juan Carlos Pérez" />
+            </div>
+            <div className="auth-group">
+              <label>Nombre de usuario</label>
+              <input type="text" value={usuario} onChange={(e) => setUsuario(e.target.value)} required minLength={3} maxLength={60} placeholder="Ej: juanperez99" />
             </div>
 
             <div className="auth-group">

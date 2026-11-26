@@ -1,0 +1,8 @@
+def isolatedBuildDir = new File(
+    System.getProperty("java.io.tmpdir"),
+    "nowstyle-gradle-build-${System.currentTimeMillis()}"
+)
+
+gradle.beforeProject { project ->
+    project.layout.buildDirectory.set(isolatedBuildDir)
+}

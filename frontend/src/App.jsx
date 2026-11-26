@@ -16,6 +16,7 @@ import InventarioPrendas from "./pages/productos/InventarioPrendas";
 import PanelControl from "./pages/productos/PanelControl";
 import GestionUsuarios from "./pages/productos/GestionUsuarios";
 import PanelEmpleado from './pages/productos/PanelEmpleado';
+import PanelEmpleadoNuevo from './pages/productos/PanelEmpleadoNuevo';
 
 // =========================================================
 // AUTENTICACIÓN
@@ -32,6 +33,8 @@ import ForgotPassword from "./pages/auth/ForgotPassword";
 import Catalogo from "./pages/catalogo/Catalogo";
 import Reportes from "./pages/catalogo/Reportes";
 import PersonalizarEstampado from "./pages/catalogo/PersonalizarEstampado";
+import PagoDemo from "./pages/catalogo/PagoDemo";
+import RegistroActividad from "./pages/productos/RegistroActividad";
 
 // =========================================================
 // APP
@@ -70,6 +73,8 @@ export default function App() {
           path="/personalizar-estampado"
           element={<PersonalizarEstampado />}
         />
+
+        <Route path="/pago-demo/:pedidoId" element={<PagoDemo />} />
 
 
         {/* =====================================================
@@ -110,10 +115,9 @@ export default function App() {
           path="/panel"
           element={<PanelControl />}
         />
-        <Route
-    path="/panel-empleado"
-    element={<PanelEmpleado />}
-/>
+        <Route path="/registro-actividad" element={<RegistroActividad />} />
+        <Route path="/panel-jefe" element={<PanelEmpleado />} />
+        <Route path="/panel-empleado" element={<PanelEmpleadoNuevo />} />
 
 
         {/* =====================================================
