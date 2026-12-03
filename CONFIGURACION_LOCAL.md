@@ -6,7 +6,7 @@ En PowerShell, define las variables en la misma ventana donde iniciarás Spring 
 
 ```powershell
 $env:DB_USERNAME = "root"
-$env:DB_PASSWORD = "tu_clave_de_mysql"
+$env:DB_PASSWORD = "240714Andrea$"
 $env:MAIL_USERNAME = "tu_correo@gmail.com"
 $env:MAIL_PASSWORD = "tu_clave_de_aplicacion_de_gmail"
 $env:FRONTEND_URL = "http://localhost:5173"

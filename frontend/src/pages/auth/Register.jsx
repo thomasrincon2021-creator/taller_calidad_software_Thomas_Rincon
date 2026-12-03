@@ -23,9 +23,28 @@ export default function Register() {
     e.preventDefault();
     setError('');
 
+    const nombreLimpio = nombreCompleto.trim();
+    const usuarioLimpio = usuario.trim();
+    const emailLimpio = email.trim().toLowerCase();
     const telClean = telefono.replace(/\D/g, '');
+    if (nombreLimpio.length < 5 || nombreLimpio.length > 100 || !/^[\p{L}\p{M}]+(?:[ .'-][\p{L}\p{M}]+)*$/u.test(nombreLimpio)) {
+      setError('Escribe un nombre de 5 a 100 caracteres usando letras, espacios, puntos, apóstrofes o guiones.');
+      return;
+    }
+    if (!/^[A-Za-z0-9._-]{4,60}$/.test(usuarioLimpio)) {
+      setError('El usuario debe tener de 4 a 60 caracteres: letras, números, punto, guion o guion bajo.');
+      return;
+    }
+    if (!/^[A-Za-z0-9][A-Za-z0-9._%+-]{0,63}@gmail\.com$/i.test(emailLimpio) || emailLimpio.split('@')[0].includes('..')) {
+      setError('Ingresa un correo Gmail válido.');
+      return;
+    }
     if (!/^3\d{9}$/.test(telClean)) {
       setError('El celular debe tener 10 dígitos y empezar por 3.');
+      return;
+    }
+    if (password.trim().length < 8 || new TextEncoder().encode(password).length > 72) {
+      setError('La contraseña debe tener al menos 8 caracteres y no superar 72 bytes.');
       return;
     }
 
@@ -35,7 +54,7 @@ export default function Register() {
       const response = await fetch('http://localhost:8080/api/usuarios/registro', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ usuario, nombreCompleto, email, telefono: telefonoCompleto, password }),
+        body: JSON.stringify({ usuario: usuarioLimpio, nombreCompleto: nombreLimpio, email: emailLimpio, telefono: telefonoCompleto, password }),
       });
 
       if (response.ok) {
@@ -54,17 +73,22 @@ export default function Register() {
     e.preventDefault();
     setError('');
 
+    if (!/^\d{6}$/.test(codigoIngresado)) {
+      setError('El código debe tener exactamente 6 números.');
+      return;
+    }
     const telClean = telefono.replace(/\D/g, '');
     const telefonoCompleto = `+57 ${telClean}`;
+    const emailLimpio = email.trim().toLowerCase();
 
     try {
       const response = await fetch('http://localhost:8080/api/usuarios/verificar-registro', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email,
+          email: emailLimpio,
           codigo: codigoIngresado,
-          usuarioData: { usuario, nombreCompleto, email, telefono: telefonoCompleto, password }
+          usuarioData: { usuario: usuario.trim(), nombreCompleto: nombreCompleto.trim(), email: emailLimpio, telefono: telefonoCompleto, password }
         }),
       });
 
@@ -104,19 +128,19 @@ export default function Register() {
             </div>
             <div className="auth-group">
               <label>Nombre de usuario</label>
-              <input type="text" value={usuario} onChange={(e) => setUsuario(e.target.value)} required minLength={3} maxLength={60} placeholder="Ej: juanperez99" />
+              <input type="text" value={usuario} onChange={(e) => setUsuario(e.target.value)} required minLength={4} maxLength={60} pattern="[A-Za-z0-9._-]+" placeholder="Ej: juanperez99" />
             </div>
 
             <div className="auth-group">
               <label>Correo Electrónico (Gmail)</label>
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="tucorreo@gmail.com" />
+              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required maxLength={75} placeholder="tucorreo@gmail.com" />
             </div>
 
             <div className="auth-group">
               <label>Número de Teléfono</label>
               <div style={{ display: 'flex', alignItems: 'center', backgroundColor: '#18181b', border: '1px solid #27272a', borderRadius: '0.5rem', overflow: 'hidden' }}>
                 <span style={{ padding: '0 0.75rem', color: '#e4e4e7', fontSize: '0.9rem', borderRight: '1px solid #27272a' }}>🇨🇴 +57</span>
-                <input type="tel" maxLength="10" value={telefono} onChange={(e) => setTelefono(e.target.value.replace(/\D/g, ''))} required placeholder="3001234567" style={{ width: '100%', padding: '0.75rem 1rem', backgroundColor: 'transparent', border: 'none', color: '#ffffff', outline: 'none' }} />
+                <input type="tel" inputMode="numeric" pattern="3[0-9]{9}" maxLength="10" value={telefono} onChange={(e) => setTelefono(e.target.value.replace(/\D/g, '').slice(0, 10))} required placeholder="3001234567" style={{ width: '100%', padding: '0.75rem 1rem', backgroundColor: 'transparent', border: 'none', color: '#ffffff', outline: 'none' }} />
               </div>
             </div>
 
@@ -128,6 +152,8 @@ export default function Register() {
                   value={password} 
                   onChange={(e) => setPassword(e.target.value)} 
                   required 
+                  minLength={8}
+                  maxLength={72}
                   placeholder="Mínimo 8 caracteres" 
                   style={{ width: '100%', padding: '0.75rem 1rem', backgroundColor: 'transparent', border: 'none', color: '#ffffff', outline: 'none' }}
                 />
@@ -147,7 +173,7 @@ export default function Register() {
           <form onSubmit={handleVerificarCodigo} className="auth-form">
             <div className="auth-group">
               <label>Código de Verificación enviado a tu gmail</label>
-              <input type="text" maxLength="6" value={codigoIngresado} onChange={(e) => setCodigoIngresado(e.target.value)} required placeholder="123456" style={{ textAlign: 'center', letterSpacing: '0.2rem', fontSize: '1.2rem' }} />
+              <input type="text" inputMode="numeric" pattern="[0-9]{6}" maxLength="6" value={codigoIngresado} onChange={(e) => setCodigoIngresado(e.target.value.replace(/\D/g, '').slice(0, 6))} required placeholder="123456" style={{ textAlign: 'center', letterSpacing: '0.2rem', fontSize: '1.2rem' }} />
             </div>
             <button type="submit" className="auth-button">Confirmar Registro</button>
           </form>

@@ -106,17 +106,21 @@ const handleStockChange = (talla, valor) => {
     return;
   }
 
-  // Si se ingresa un número, parseamos como entero sin permitir negativos
-  const cantidad = Math.max(0, parseInt(valor, 10) || 0);
   setEditTallas(prev => ({
     ...prev,
-    [talla]: cantidad
+    [talla]: valor
   }));
 };
 
   // Manejar cambio de imagen en la edición
   const handleEditImagenChange = (e) => {
     const archivo = e.target.files[0];
+    if (!archivo) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(archivo.type) || archivo.size > 8 * 1024 * 1024) {
+      e.target.value = '';
+      mostrarMensaje('Selecciona una imagen JPG, PNG o WebP de máximo 8 MB.', 'error');
+      return;
+    }
     if (archivo) {
       setEditNombreArchivo(archivo.name);
       const lector = new FileReader();
@@ -139,22 +143,41 @@ const handleStockChange = (talla, valor) => {
   // Guardar cambios al actualizar
   const handleGuardarEdicion = (e) => {
     e.preventDefault();
-    const precioNum = parseFloat(editPrecio);
+    const nombreLimpio = editNombre.trim();
+    const precioNum = Number(editPrecio);
 
-    if (!editNombre.trim() || isNaN(precioNum)) {
-      mostrarMensaje('Completa el nombre y precio.', 'error');
+    if (nombreLimpio.length < 3 || nombreLimpio.length > 120 || !/\p{L}/u.test(nombreLimpio)) {
+      mostrarMensaje('El nombre debe tener entre 3 y 120 caracteres e incluir letras.', 'error');
+      return;
+    }
+    if (!Number.isSafeInteger(precioNum) || precioNum < 1000 || precioNum > 100000000) {
+      mostrarMensaje('El precio debe ser un entero entre $1.000 y $100.000.000.', 'error');
+      return;
+    }
+    if (editDescripcion.length > 500 || editColor.trim().length > 60) {
+      mostrarMensaje('La descripción admite 500 caracteres y el color 60.', 'error');
+      return;
+    }
+    if (editCodigoBarras.trim() && !/^[A-Za-z0-9-]{1,32}$/.test(editCodigoBarras.trim())) {
+      mostrarMensaje('El código solo acepta letras, números y guiones (máximo 32).', 'error');
+      return;
+    }
+    if (Object.keys(editTallas).length === 0 || Object.values(editTallas).some(cantidad =>
+      !/^\d+$/.test(String(cantidad)) || !Number.isSafeInteger(Number(cantidad)) || Number(cantidad) > 1000000
+    )) {
+      mostrarMensaje('Agrega al menos una talla y usa stocks enteros de 0 a 1.000.000.', 'error');
       return;
     }
 
     const productoActualizado = {
       ...productoEditar,
-      nombre: editNombre.trim(),
+      nombre: nombreLimpio,
       descripcion: editDescripcion.trim(),
       codigoBarras: editCodigoBarras.trim(),
       categoria: editCategoria,
       color: editColor.trim(),
       precio: precioNum,
-      tallasStock: convertirTallasAString(editTallas),
+      tallasStock: convertirTallasAString(Object.fromEntries(Object.entries(editTallas).map(([talla, cantidad]) => [talla, Number(cantidad)]))),
       imagen: editImagenBase64
     };
 
@@ -360,17 +383,17 @@ const handleStockChange = (talla, valor) => {
             <form onSubmit={handleGuardarEdicion} style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '1rem' }}>
               <div>
                 <label style={{ fontSize: '0.85rem', color: '#a1a1aa' }}>Nombre:</label>
-                <input type="text" value={editNombre} onChange={e => setEditNombre(e.target.value)} required style={{ width: '100%', padding: '0.5rem', borderRadius: '0.4rem', border: '1px solid #27272a', backgroundColor: '#000', color: '#fff', boxSizing: 'border-box' }} />
+                <input type="text" value={editNombre} onChange={e => setEditNombre(e.target.value)} required minLength={3} maxLength={120} style={{ width: '100%', padding: '0.5rem', borderRadius: '0.4rem', border: '1px solid #27272a', backgroundColor: '#000', color: '#fff', boxSizing: 'border-box' }} />
               </div>
 
               <div>
                 <label style={{ fontSize: '0.85rem', color: '#a1a1aa' }}>Código de barras (único):</label>
-                <input type="text" value={editCodigoBarras} onChange={e => setEditCodigoBarras(e.target.value)} placeholder="Se genera automáticamente" style={{ width: '100%', padding: '0.6rem', borderRadius: '0.4rem', border: '1px solid #27272a', backgroundColor: '#000', color: '#fff', boxSizing: 'border-box' }} />
+                <input type="text" value={editCodigoBarras} onChange={e => setEditCodigoBarras(e.target.value)} maxLength={32} pattern="[A-Za-z0-9-]*" placeholder="Se genera automáticamente" style={{ width: '100%', padding: '0.6rem', borderRadius: '0.4rem', border: '1px solid #27272a', backgroundColor: '#000', color: '#fff', boxSizing: 'border-box' }} />
               </div>
 
               <div>
                 <label style={{ fontSize: '0.85rem', color: '#a1a1aa' }}>Descripción:</label>
-                <textarea value={editDescripcion} onChange={e => setEditDescripcion(e.target.value)} rows="2" style={{ width: '100%', padding: '0.5rem', borderRadius: '0.4rem', border: '1px solid #27272a', backgroundColor: '#000', color: '#fff', boxSizing: 'border-box' }} />
+                <textarea value={editDescripcion} onChange={e => setEditDescripcion(e.target.value)} rows="2" maxLength={500} style={{ width: '100%', padding: '0.5rem', borderRadius: '0.4rem', border: '1px solid #27272a', backgroundColor: '#000', color: '#fff', boxSizing: 'border-box' }} />
               </div>
 
               <div style={{ display: 'flex', gap: '1rem' }}>
@@ -385,7 +408,7 @@ const handleStockChange = (talla, valor) => {
                 </div>
                 <div style={{ flex: 1 }}>
                   <label style={{ fontSize: '0.85rem', color: '#a1a1aa' }}>Color:</label>
-                  <input type="text" value={editColor} onChange={e => setEditColor(e.target.value)} style={{ width: '100%', padding: '0.5rem', borderRadius: '0.4rem', border: '1px solid #27272a', backgroundColor: '#000', color: '#fff', boxSizing: 'border-box' }} />
+                  <input type="text" value={editColor} onChange={e => setEditColor(e.target.value)} maxLength={60} style={{ width: '100%', padding: '0.5rem', borderRadius: '0.4rem', border: '1px solid #27272a', backgroundColor: '#000', color: '#fff', boxSizing: 'border-box' }} />
                 </div>
               </div>
 
@@ -427,6 +450,8 @@ const handleStockChange = (talla, valor) => {
                         <input
                           type="number"
                           min="0"
+                          max="1000000"
+                          step="1"
                           value={editTallas[talla]}
                           onChange={e => handleStockChange(talla, e.target.value)}
                           style={{ width: '100%', padding: '0.4rem', borderRadius: '0.4rem', border: '1px solid #27272a', backgroundColor: '#09090b', color: '#fff', boxSizing: 'border-box' }}
@@ -439,7 +464,7 @@ const handleStockChange = (talla, valor) => {
 
               <div>
                 <label style={{ fontSize: '0.85rem', color: '#a1a1aa' }}>Precio (COP):</label>
-                <input type="number" value={editPrecio} onChange={e => setEditPrecio(e.target.value)} required style={{ width: '100%', padding: '0.5rem', borderRadius: '0.4rem', border: '1px solid #27272a', backgroundColor: '#000', color: '#fff', boxSizing: 'border-box' }} />
+                <input type="number" min="1000" max="100000000" step="1" value={editPrecio} onChange={e => setEditPrecio(e.target.value)} required style={{ width: '100%', padding: '0.5rem', borderRadius: '0.4rem', border: '1px solid #27272a', backgroundColor: '#000', color: '#fff', boxSizing: 'border-box' }} />
               </div>
 
               {/* CAMPO DE EDICIÓN DE FOTOGRAFÍA */}

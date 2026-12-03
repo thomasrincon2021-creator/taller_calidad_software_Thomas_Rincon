@@ -41,31 +41,63 @@ export default function CrearProducto() {
 
   const handleImagenChange = (e) => {
     const archivo = e.target.files[0];
-    if (archivo) {
-      setNombreArchivo(archivo.name);
-      const lector = new FileReader();
-      lector.onload = (event) => {
-        const img = new Image();
-        img.src = event.target.result;
-        img.onload = () => {
-          const canvas = document.createElement('canvas');
-          canvas.width = 800;
-          canvas.height = (img.height * 800) / img.width;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          setImagenBase64(canvas.toDataURL('image/jpeg', 0.8));
-        };
-      };
-      lector.readAsDataURL(archivo);
+    if (!archivo) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(archivo.type)) {
+      e.target.value = '';
+      setImagenBase64('');
+      setNombreArchivo('');
+      mostrarMensaje('La imagen debe ser JPG, PNG o WebP.', 'error');
+      return;
     }
+    if (archivo.size > 8 * 1024 * 1024) {
+      e.target.value = '';
+      setImagenBase64('');
+      setNombreArchivo('');
+      mostrarMensaje('La imagen no puede superar 8 MB.', 'error');
+      return;
+    }
+
+    setNombreArchivo(archivo.name);
+    const lector = new FileReader();
+    lector.onerror = () => mostrarMensaje('No se pudo leer la imagen.', 'error');
+    lector.onload = (event) => {
+      const img = new Image();
+      img.onerror = () => mostrarMensaje('El archivo no contiene una imagen válida.', 'error');
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 800;
+        canvas.height = Math.max(1, Math.round((img.height * 800) / img.width));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          mostrarMensaje('El navegador no pudo procesar la imagen.', 'error');
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        setImagenBase64(canvas.toDataURL('image/jpeg', 0.8));
+      };
+      img.src = event.target.result;
+    };
+    lector.readAsDataURL(archivo);
   };
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    const precioNum = parseFloat(precio);
-
-    if (!nombre.trim() || isNaN(precioNum)) {
-      mostrarMensaje('Completa el nombre y el precio.', 'error');
+    const nombreLimpio = nombre.trim();
+    const precioNum = Number(precio);
+    if (nombreLimpio.length < 3 || nombreLimpio.length > 120 || !/\p{L}/u.test(nombreLimpio)) {
+      mostrarMensaje('El nombre debe tener entre 3 y 120 caracteres e incluir letras.', 'error');
+      return;
+    }
+    if (!Number.isSafeInteger(precioNum) || precioNum < 1000 || precioNum > 100000000) {
+      mostrarMensaje('El precio debe ser un número entero entre $1.000 y $100.000.000.', 'error');
+      return;
+    }
+    if (codigoBarras.trim() && !/^[A-Za-z0-9-]{1,32}$/.test(codigoBarras.trim())) {
+      mostrarMensaje('El código solo acepta letras, números y guiones (máximo 32).', 'error');
+      return;
+    }
+    if (descripcion.length > 500 || color.trim().length > 60) {
+      mostrarMensaje('La descripción admite 500 caracteres y el color 60.', 'error');
       return;
     }
 
@@ -79,8 +111,16 @@ export default function CrearProducto() {
       return;
     }
 
+    const stockInvalido = Object.entries(stockPorTalla).some(([, cantidad]) =>
+      !/^\d+$/.test(cantidad) || !Number.isSafeInteger(Number(cantidad)) || Number(cantidad) > 1000000
+    );
+    if (stockInvalido) {
+      mostrarMensaje('Cada stock debe ser un entero entre 0 y 1.000.000.', 'error');
+      return;
+    }
+
     const tallasStockTexto = Object.entries(stockPorTalla)
-      .map(([talla, cantidad]) => `${talla}: ${cantidad || 0}`)
+      .map(([talla, cantidad]) => `${talla}: ${Number(cantidad)}`)
       .join(', ');
 
     const productoData = {
@@ -99,13 +139,19 @@ export default function CrearProducto() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(productoData),
     })
-      .then(async res => { const data=await res.json(); if(!res.ok) throw new Error(typeof data==='string'?data:(data.error||'No se pudo guardar el producto.')); return data; })
+      .then(async res => {
+        const texto = await res.text();
+        let data = texto;
+        try { data = texto ? JSON.parse(texto) : {}; } catch { /* El servidor también puede responder texto simple. */ }
+        if (!res.ok) throw new Error(typeof data === 'string' ? data : (data.error || 'No se pudo guardar el producto.'));
+        return data;
+      })
       .then(data => {
         mostrarMensaje(`¡Prenda guardada! Código de barras: ${data.codigoBarras}`, 'exito');
         limpiarFormulario();
       })
-      .catch(() => {
-        mostrarMensaje('Error al guardar en el servidor.', 'error');
+      .catch(error => {
+        mostrarMensaje(error.message || 'Error al guardar en el servidor.', 'error');
       });
   };
 
@@ -155,17 +201,17 @@ export default function CrearProducto() {
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
           <div>
             <label style={{ display: 'block', marginBottom: '0.4rem', color: '#a1a1aa', fontWeight: 'bold' }}>Nombre de la Prenda *</label>
-            <input type="text" value={nombre} onChange={e => setNombre(e.target.value)} placeholder="Ej. Camiseta Oversize" required style={{ width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid #27272a', backgroundColor: '#000', color: '#fff', boxSizing: 'border-box' }} />
+            <input type="text" value={nombre} onChange={e => setNombre(e.target.value)} placeholder="Ej. Camiseta Oversize" required minLength={3} maxLength={120} style={{ width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid #27272a', backgroundColor: '#000', color: '#fff', boxSizing: 'border-box' }} />
           </div>
 
           <div>
             <label style={{ display: 'block', marginBottom: '0.4rem', color: '#a1a1aa', fontWeight: 'bold' }}>Código de barras (se genera automáticamente si lo dejas vacío)</label>
-            <input type="text" value={codigoBarras} onChange={e => setCodigoBarras(e.target.value)} placeholder="Código único del producto" style={{ width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid #27272a', backgroundColor: '#000', color: '#fff', boxSizing: 'border-box' }} />
+            <input type="text" value={codigoBarras} onChange={e => setCodigoBarras(e.target.value)} placeholder="Código único del producto" maxLength={32} pattern="[A-Za-z0-9-]*" style={{ width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid #27272a', backgroundColor: '#000', color: '#fff', boxSizing: 'border-box' }} />
           </div>
 
           <div>
             <label style={{ display: 'block', marginBottom: '0.4rem', color: '#a1a1aa', fontWeight: 'bold' }}>Descripción</label>
-            <textarea value={descripcion} onChange={e => setDescripcion(e.target.value)} rows="3" style={{ width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid #27272a', backgroundColor: '#000', color: '#fff', boxSizing: 'border-box' }} />
+            <textarea value={descripcion} onChange={e => setDescripcion(e.target.value)} rows="3" maxLength={500} style={{ width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid #27272a', backgroundColor: '#000', color: '#fff', boxSizing: 'border-box' }} />
           </div>
 
           <div style={{ display: 'flex', gap: '1rem' }}>
@@ -181,7 +227,7 @@ export default function CrearProducto() {
 
             <div style={{ flex: 1 }}>
               <label style={{ display: 'block', marginBottom: '0.4rem', color: '#a1a1aa', fontWeight: 'bold' }}>Color Base</label>
-              <input type="text" value={color} onChange={e => setColor(e.target.value)} placeholder="Negro" style={{ width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid #27272a', backgroundColor: '#000', color: '#fff', boxSizing: 'border-box' }} />
+              <input type="text" value={color} onChange={e => setColor(e.target.value)} placeholder="Negro" maxLength={60} style={{ width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid #27272a', backgroundColor: '#000', color: '#fff', boxSizing: 'border-box' }} />
             </div>
           </div>
 
@@ -221,6 +267,8 @@ export default function CrearProducto() {
                       <input
                         type="number"
                         min="0"
+                        max="1000000"
+                        step="1"
                         value={stockPorTalla[talla]}
                         onChange={e => handleCantidadChange(talla, e.target.value)}
                         placeholder="0"
@@ -236,7 +284,7 @@ export default function CrearProducto() {
 
           <div>
             <label style={{ display: 'block', marginBottom: '0.4rem', color: '#a1a1aa', fontWeight: 'bold' }}>Precio de Venta (COP) *</label>
-            <input type="number" step="1000" min="1000" value={precio} onChange={e => setPrecio(e.target.value)} placeholder="Ej. 45000" required style={{ width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid #27272a', backgroundColor: '#000', color: '#fff', boxSizing: 'border-box' }} />
+            <input type="number" step="1" min="1000" max="100000000" value={precio} onChange={e => setPrecio(e.target.value)} placeholder="Ej. 45000" required style={{ width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid #27272a', backgroundColor: '#000', color: '#fff', boxSizing: 'border-box' }} />
           </div>
 
           <div>
@@ -245,7 +293,7 @@ export default function CrearProducto() {
               <label htmlFor="file-input" style={{ backgroundColor: '#27272a', color: '#fff', padding: '0.6rem 1.2rem', borderRadius: '0.5rem', cursor: 'pointer', border: '1px solid #3f3f46', fontWeight: 'bold' }}>
                 📁 Seleccionar Archivo
               </label>
-              <input id="file-input" type="file" accept="image/*" onChange={handleImagenChange} style={{ display: 'none' }} />
+              <input id="file-input" type="file" accept="image/jpeg,image/png,image/webp" onChange={handleImagenChange} style={{ display: 'none' }} />
               <span style={{ color: '#a1a1aa', fontSize: '0.9rem' }}>{nombreArchivo || 'Ningún archivo cargado'}</span>
             </div>
             {imagenBase64 && (

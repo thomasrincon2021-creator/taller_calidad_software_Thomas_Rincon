@@ -15,9 +15,11 @@ import org.springframework.web.bind.annotation.*;
 import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.LinkedHashMap;
+import java.nio.charset.StandardCharsets;
 
 @RestController
 @RequestMapping("/api/usuarios")
@@ -36,9 +38,6 @@ public class UsuarioController {
 
     private static final String MENSAJE_USUARIO_INVALIDO =
             "El nombre de usuario no es válido o parece spam.";
-
-    private static final String MENSAJE_CORREO_INVALIDO =
-            "Por favor ingresa un correo de Gmail real y válido.";
 
     @Autowired
     private UsuarioRepository usuarioRepository;
@@ -96,82 +95,16 @@ public class UsuarioController {
     public ResponseEntity<?> registrarUsuario(
             @RequestBody Usuario usuario
     ) {
+        if (usuario == null) return ResponseEntity.badRequest().body("Faltan los datos de registro.");
+        normalizarDatosRegistro(usuario);
+        String errorValidacion = validarDatosRegistro(usuario);
+        if (errorValidacion != null) return ResponseEntity.badRequest().body(errorValidacion);
 
-        // Validar usuario contra spam
-        if (
-            usuario.getUsuario() == null ||
-            usuario.getUsuario().length() < 4 ||
-            contienePatronSpam(usuario.getUsuario())
-        ) {
-
-            return ResponseEntity.badRequest()
-                    .body(MENSAJE_USUARIO_INVALIDO);
+        if (usuarioRepository.findByEmailIgnoreCase(usuario.getEmail()).isPresent()) {
+            return ResponseEntity.badRequest().body("El correo electrónico ya está registrado.");
         }
-
-        // Validar Gmail
-        if (
-            usuario.getEmail() == null ||
-            !usuario.getEmail()
-                    .toLowerCase()
-                    .endsWith("@gmail.com")
-        ) {
-
-            return ResponseEntity.badRequest()
-                    .body(
-                        "El correo debe ser estrictamente una cuenta @gmail.com."
-                    );
-        }
-
-        String usernameEmail =
-                usuario.getEmail()
-                        .toLowerCase()
-                        .split("@")[0];
-
-        if (
-            usernameEmail.length() < 4 ||
-            !contieneVocal(usernameEmail) ||
-            contieneCaracterRepetido(usernameEmail)
-        ) {
-
-            return ResponseEntity.badRequest()
-                    .body(MENSAJE_CORREO_INVALIDO);
-        }
-
-        // Validar teléfono colombiano
-        if (
-            usuario.getTelefono() == null ||
-            !telefonoColombianoValido(usuario.getTelefono())
-        ) {
-
-            return ResponseEntity.badRequest()
-                    .body(
-                        "El número de teléfono debe ser válido para Colombia (+57 3XXXXXXXXX)."
-                    );
-        }
-
-        // Validar contraseña
-        if (
-            usuario.getPassword() == null ||
-            usuario.getPassword().length() < 8
-        ) {
-
-            return ResponseEntity.badRequest()
-                    .body(
-                        "La contraseña debe tener al menos 8 caracteres."
-                    );
-        }
-
-        // Verificar correo existente
-        if (
-            usuarioRepository
-                    .findByEmail(usuario.getEmail())
-                    .isPresent()
-        ) {
-
-            return ResponseEntity.badRequest()
-                    .body(
-                        "El correo electrónico ya está registrado."
-                    );
+        if (usuarioRepository.findByNombreUsuarioIgnoreCase(usuario.getUsuario()).isPresent()) {
+            return ResponseEntity.badRequest().body("El nombre de usuario ya está registrado.");
         }
 
         // Enviar código
@@ -186,101 +119,51 @@ public class UsuarioController {
                     );
         }
 
-        return ResponseEntity.ok(
-                "Código enviado al correo electrónico."
-        );
+        return ResponseEntity.ok("Código enviado al correo electrónico.");
     }
 
-    // =========================================================
-    // VALIDACIONES SIN EXPRESIONES REGULARES COMPLEJAS
-    // =========================================================
+    private void normalizarDatosRegistro(Usuario usuario) {
+        if (usuario.getNombreCompleto() != null) usuario.setNombreCompleto(usuario.getNombreCompleto().trim());
+        if (usuario.getUsuario() != null) usuario.setUsuario(usuario.getUsuario().trim());
+        if (usuario.getEmail() != null) usuario.setEmail(usuario.getEmail().trim().toLowerCase(Locale.ROOT));
+        if (usuario.getTelefono() != null) usuario.setTelefono(usuario.getTelefono().trim());
+    }
 
-    /**
-     * Verifica patrones de texto considerados spam.
-     */
-    private boolean contienePatronSpam(String usuario) {
+    private String validarDatosRegistro(Usuario usuario) {
+        if (usuario == null) return "Faltan los datos de registro.";
 
-        String texto = usuario.toLowerCase();
-
-        if (
-            texto.contains("asf") ||
-            texto.contains("asd") ||
-            texto.contains("qwe") ||
-            texto.contains("zxc")
-        ) {
-            return true;
+        String nombre = usuario.getNombreCompleto();
+        if (nombre == null || nombre.length() < 5 || nombre.length() > 100
+                || !nombre.matches("[\\p{L}\\p{M}]+(?:[ .'-][\\p{L}\\p{M}]+)*")) {
+            return "El nombre debe tener entre 5 y 100 caracteres y usar letras, espacios o guiones.";
         }
 
-        return contieneCaracterRepetido(texto);
-    }
-
-    /**
-     * Verifica si un texto contiene tres caracteres consecutivos iguales.
-     */
-    private boolean contieneCaracterRepetido(String texto) {
-
-        for (int i = 0; i < texto.length() - 2; i++) {
-
-            char actual = texto.charAt(i);
-
-            if (
-                texto.charAt(i + 1) == actual &&
-                texto.charAt(i + 2) == actual
-            ) {
-                return true;
-            }
+        String nombreUsuario = usuario.getUsuario();
+        if (nombreUsuario == null || !nombreUsuario.matches("[A-Za-z0-9._-]{4,60}")) {
+            return MENSAJE_USUARIO_INVALIDO + " Usa de 4 a 60 letras, números, puntos, guiones o guiones bajos.";
         }
 
-        return false;
+        String correo = usuario.getEmail();
+        if (correo == null || !correo.matches("(?i)[A-Z0-9][A-Z0-9._%+-]{0,63}@gmail\\.com")
+                || correo.substring(0, correo.indexOf('@')).contains("..")) {
+            return "Ingresa una dirección válida que termine en @gmail.com.";
+        }
+
+        if (!telefonoColombianoValido(usuario.getTelefono())) {
+            return "El celular debe tener el formato +57 3XXXXXXXXX.";
+        }
+
+        String password = usuario.getPassword();
+        if (password == null || password.isBlank() || password.length() < 8
+                || password.getBytes(StandardCharsets.UTF_8).length > 72) {
+            return "La contraseña debe tener al menos 8 caracteres y no superar el límite permitido.";
+        }
+
+        return null;
     }
 
-    /**
-     * Verifica si el texto contiene al menos una vocal.
-     */
-    private boolean contieneVocal(String texto) {
-
-        String textoMinuscula =
-                texto.toLowerCase();
-
-        return textoMinuscula.indexOf('a') >= 0
-                || textoMinuscula.indexOf('e') >= 0
-                || textoMinuscula.indexOf('i') >= 0
-                || textoMinuscula.indexOf('o') >= 0
-                || textoMinuscula.indexOf('u') >= 0
-                || textoMinuscula.indexOf('á') >= 0
-                || textoMinuscula.indexOf('é') >= 0
-                || textoMinuscula.indexOf('í') >= 0
-                || textoMinuscula.indexOf('ó') >= 0
-                || textoMinuscula.indexOf('ú') >= 0;
-    }
-
-    /**
-     * Verifica que el teléfono tenga el formato colombiano esperado.
-     */
     private boolean telefonoColombianoValido(String telefono) {
-
-        if (telefono == null) {
-            return false;
-        }
-
-        if (!telefono.startsWith("+57 3")) {
-            return false;
-        }
-
-        String numero = telefono.substring(5);
-
-        if (numero.length() != 9) {
-            return false;
-        }
-
-        for (int i = 0; i < numero.length(); i++) {
-
-            if (!Character.isDigit(numero.charAt(i))) {
-                return false;
-            }
-        }
-
-        return true;
+        return telefono != null && telefono.matches("\\+57 3\\d{9}");
     }
 
     // =========================================================
@@ -291,55 +174,50 @@ public class UsuarioController {
     public ResponseEntity<?> verificarYGuardar(
             @RequestBody Map<String, Object> payload
     ) {
-
-        String email = (String) payload.get(EMAIL);
-        String codigo = (String) payload.get("codigo");
-
-        @SuppressWarnings("unchecked")
-        Map<String, String> userData =
-                (Map<String, String>) payload.get("usuarioData");
-
-        if (emailService.validarCodigo(email, codigo)) {
-
-            Usuario nuevoUsuario = new Usuario();
-
-            nuevoUsuario.setUsuario(
-                    userData.get("usuario")
-            );
-            String nombreCompleto = userData.get("nombreCompleto");
-            if (nombreCompleto == null || nombreCompleto.trim().length() < 5 || nombreCompleto.trim().length() > 100) {
-                return ResponseEntity.badRequest().body("Ingresa tu nombre completo.");
-            }
-            nuevoUsuario.setNombreCompleto(nombreCompleto.trim());
-
-            nuevoUsuario.setEmail(email);
-
-            nuevoUsuario.setTelefono(
-                    userData.get("telefono")
-            );
-
-            nuevoUsuario.setPassword(
-                    passwordEncoder.encode(userData.get("password"))
-            );
-
-            nuevoUsuario.setCuponPrimeraCompra(true);
-
-            // Estado inicial del nuevo usuario
-            nuevoUsuario.setActivo(true);
-
-            // Rol inicial del nuevo usuario
-            nuevoUsuario.setRol(ROL_CLIENTE);
-
-            Usuario guardado =
-                    usuarioRepository.save(nuevoUsuario);
-
-            return ResponseEntity.ok(usuarioSeguro(guardado));
+        if (payload == null) return ResponseEntity.badRequest().body("Faltan los datos de verificación.");
+        String email = payload.get(EMAIL) instanceof String value ? value.trim().toLowerCase(Locale.ROOT) : null;
+        String codigo = payload.get("codigo") instanceof String value ? value.trim() : null;
+        if (email == null || codigo == null || !codigo.matches("\\d{6}")) {
+            return ResponseEntity.badRequest().body("El correo o el código de verificación no son válidos.");
         }
 
-        return ResponseEntity.status(400)
-                .body(
-                    "Código de verificación incorrecto."
-                );
+        Object datos = payload.get("usuarioData");
+        if (!(datos instanceof Map<?, ?> userData)) {
+            return ResponseEntity.badRequest().body("Faltan los datos de registro.");
+        }
+        Usuario nuevoUsuario = new Usuario();
+        nuevoUsuario.setUsuario(valorTexto(userData.get("usuario")));
+        nuevoUsuario.setNombreCompleto(valorTexto(userData.get("nombreCompleto")));
+        nuevoUsuario.setEmail(valorTexto(userData.get(EMAIL)));
+        nuevoUsuario.setTelefono(valorTexto(userData.get("telefono")));
+        nuevoUsuario.setPassword(valorTexto(userData.get("password")));
+        normalizarDatosRegistro(nuevoUsuario);
+
+        if (!email.equals(nuevoUsuario.getEmail())) {
+            return ResponseEntity.badRequest().body("El correo no coincide con el registrado para verificación.");
+        }
+        String errorValidacion = validarDatosRegistro(nuevoUsuario);
+        if (errorValidacion != null) return ResponseEntity.badRequest().body(errorValidacion);
+        if (usuarioRepository.findByEmailIgnoreCase(email).isPresent()) {
+            return ResponseEntity.badRequest().body("El correo electrónico ya está registrado.");
+        }
+        if (usuarioRepository.findByNombreUsuarioIgnoreCase(nuevoUsuario.getUsuario()).isPresent()) {
+            return ResponseEntity.badRequest().body("El nombre de usuario ya está registrado.");
+        }
+        if (!emailService.validarCodigo(email, codigo)) {
+            return ResponseEntity.badRequest().body("Código de verificación incorrecto.");
+        }
+
+        nuevoUsuario.setPassword(passwordEncoder.encode(nuevoUsuario.getPassword()));
+        nuevoUsuario.setCuponPrimeraCompra(true);
+        nuevoUsuario.setActivo(true);
+        nuevoUsuario.setRol(ROL_CLIENTE);
+        Usuario guardado = usuarioRepository.save(nuevoUsuario);
+        return ResponseEntity.ok(usuarioSeguro(guardado));
+    }
+
+    private String valorTexto(Object valor) {
+        return valor instanceof String texto ? texto : null;
     }
 
     // =========================================================

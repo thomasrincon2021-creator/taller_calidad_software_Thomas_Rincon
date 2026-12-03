@@ -12,5 +12,9 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
     // Buscar por correo o nombre de usuario para el login
     Optional<Usuario> findByEmail(String email);
 
+    Optional<Usuario> findByEmailIgnoreCase(String email);
+
     Optional<Usuario> findByNombreUsuario(String nombreUsuario);
+
+    Optional<Usuario> findByNombreUsuarioIgnoreCase(String nombreUsuario);
 }
