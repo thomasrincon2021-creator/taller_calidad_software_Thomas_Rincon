@@ -5,6 +5,7 @@ import com.nowstyle.taller_calidad_backend.repository.UsuarioRepository;
 import com.nowstyle.taller_calidad_backend.service.EmailService;
 import com.nowstyle.taller_calidad_backend.service.ActividadService;
 import com.nowstyle.taller_calidad_backend.service.AuthSessionService;
+import com.nowstyle.taller_calidad_backend.service.GoogleIdentityService;
 import com.nowstyle.taller_calidad_backend.dto.UsuarioResponseDTO;
 import com.nowstyle.taller_calidad_backend.dto.LoginResponseDTO;
 
@@ -52,6 +53,8 @@ public class UsuarioController {
     private PasswordEncoder passwordEncoder;
 
     @Autowired private AuthSessionService authSessionService;
+
+    @Autowired private GoogleIdentityService googleIdentityService;
 
     private UsuarioResponseDTO usuarioSeguro(Usuario u) { return UsuarioResponseDTO.from(u); }
     private void registrarActividad(String accion, Long id, String detalle) {
@@ -155,8 +158,10 @@ public class UsuarioController {
 
         String password = usuario.getPassword();
         if (password == null || password.isBlank() || password.length() < 8
-                || password.getBytes(StandardCharsets.UTF_8).length > 72) {
-            return "La contraseña debe tener al menos 8 caracteres y no superar el límite permitido.";
+                || password.getBytes(StandardCharsets.UTF_8).length > 72
+                || !password.matches(".*\\p{L}.*") || !password.matches(".*\\d.*")
+                || passwordDebil(password)) {
+            return "Usa una contraseña de 8 o más caracteres con letras y números. Evita secuencias como 12345678 o claves comunes.";
         }
 
         return null;
@@ -164,6 +169,15 @@ public class UsuarioController {
 
     private boolean telefonoColombianoValido(String telefono) {
         return telefono != null && telefono.matches("\\+57 3\\d{9}");
+    }
+
+    private boolean passwordDebil(String password) {
+        String normalizada = password.toLowerCase(Locale.ROOT);
+        return normalizada.equals("12345678") || normalizada.equals("87654321")
+                || normalizada.equals("password") || normalizada.equals("contraseña")
+                || normalizada.equals("qwerty123") || normalizada.equals("abcdefgh")
+                || normalizada.matches(".*(012345|123456|234567|345678|456789|987654|876543|765432|654321|543210).*")
+                || normalizada.matches(".*(.)\\1{5,}.*");
     }
 
     // =========================================================
@@ -276,6 +290,75 @@ public class UsuarioController {
                 .body(
                     "Credenciales incorrectas (Usuario o contraseña inválidos)."
                 );
+    }
+
+    @PostMapping("/google")
+    public ResponseEntity<?> autenticarConGoogle(@RequestBody Map<String, Object> payload) {
+        if (payload == null) return ResponseEntity.badRequest().body("Falta la credencial de Google.");
+        if (!googleIdentityService.isConfigured()) {
+            return ResponseEntity.status(503).body("El backend no tiene configurado GOOGLE_CLIENT_ID. Reinícialo con el ID de cliente de Google.");
+        }
+        String credential = valorTexto(payload.get("credential"));
+        GoogleIdentityService.Identity identity = googleIdentityService.verify(credential);
+        if (identity == null) {
+            return ResponseEntity.status(401).body("Google no aceptó la credencial. Confirma que frontend y backend usen el mismo ID de cliente y vuelve a intentarlo.");
+        }
+
+        Optional<Usuario> existente = usuarioRepository.findByGoogleSubject(identity.subject());
+        if (existente.isEmpty()) existente = usuarioRepository.findByEmailIgnoreCase(identity.email());
+        if (existente.isPresent()) {
+            Usuario usuario = existente.get();
+            if (Boolean.FALSE.equals(usuario.getActivo())) {
+                return ResponseEntity.status(403).body("Tu cuenta está inactiva. Comunícate con el administrador.");
+            }
+            if (usuario.getGoogleSubject() != null && !usuario.getGoogleSubject().equals(identity.subject())) {
+                return ResponseEntity.status(409).body("Esta cuenta ya está vinculada a otra cuenta de Google.");
+            }
+            if (usuario.getGoogleSubject() == null) {
+                usuario.setGoogleSubject(identity.subject());
+                usuarioRepository.save(usuario);
+            }
+            return ResponseEntity.ok(respuestaLoginGoogle(usuario));
+        }
+
+        String nombre = valorTexto(payload.get("nombreCompleto"));
+        String usuarioNombre = valorTexto(payload.get("usuario"));
+        String telefono = valorTexto(payload.get("telefono"));
+        if (nombre == null || nombre.isBlank()) {
+            return ResponseEntity.ok(Map.of("requierePerfil", true, "email", identity.email(), "nombreCompleto", identity.name()));
+        }
+        nombre = nombre.trim();
+        if (nombre.length() < 5 || nombre.length() > 100
+                || !nombre.matches("[\\p{L}\\p{M}]+(?:[ .'-][\\p{L}\\p{M}]+)*")) {
+            return ResponseEntity.badRequest().body("El nombre debe tener entre 5 y 100 caracteres y usar letras, espacios o guiones.");
+        }
+        if (usuarioNombre == null || !usuarioNombre.matches("[A-Za-z0-9._-]{4,60}")) {
+            return ResponseEntity.badRequest().body("El usuario debe tener de 4 a 60 letras, números, puntos, guiones o guiones bajos.");
+        }
+        if (!telefonoColombianoValido(telefono)) {
+            return ResponseEntity.badRequest().body("El celular debe tener el formato +57 3XXXXXXXXX.");
+        }
+        if (usuarioRepository.findByNombreUsuarioIgnoreCase(usuarioNombre).isPresent()) {
+            return ResponseEntity.badRequest().body("El nombre de usuario ya está registrado.");
+        }
+
+        Usuario nuevo = new Usuario();
+        nuevo.setUsuario(usuarioNombre.trim());
+        nuevo.setNombreCompleto(nombre);
+        nuevo.setEmail(identity.email());
+        nuevo.setTelefono(telefono.trim());
+        nuevo.setGoogleSubject(identity.subject());
+        nuevo.setPassword(null);
+        nuevo.setCuponPrimeraCompra(true);
+        nuevo.setActivo(true);
+        nuevo.setRol(ROL_CLIENTE);
+        return ResponseEntity.ok(respuestaLoginGoogle(usuarioRepository.save(nuevo)));
+    }
+
+    private LoginResponseDTO respuestaLoginGoogle(Usuario usuario) {
+        return new LoginResponseDTO(usuario.getId(), usuario.getUsuario(), usuario.getEmail(), usuario.getTelefono(),
+                usuario.getRol(), usuario.getActivo(), usuario.getCuponPrimeraCompra(), usuario.getFoto(),
+                authSessionService.create(usuario));
     }
 
     @PostMapping("/logout")

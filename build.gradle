@@ -23,9 +23,12 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-web'
     implementation 'org.springframework.boot:spring-boot-starter-mail'
     implementation 'org.springframework.boot:spring-boot-starter-security'
+    implementation 'com.google.api-client:google-api-client:2.7.2'
 
     // SDK actualizado de Mercado Pago
-    implementation 'com.mercadopago:sdk-java:2.2.0'
+    implementation('com.mercadopago:sdk-java:2.2.0') {
+        exclude group: 'com.google.collections', module: 'google-collections'
+    }
 
     runtimeOnly 'com.mysql:mysql-connector-j'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'

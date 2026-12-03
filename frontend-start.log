@@ -1,0 +1,16 @@
+
+> frontend@0.0.0 dev
+> vite --host 127.0.0.1
+
+
+  VITE v8.2.2  ready in 779 ms
+
+  ➜  Local:   http://127.0.0.1:5173/
+  ➜  press h + enter to show help
+9:45:58 p. m. [vite] (client) hmr update /src/pages/auth/Register.jsx
+9:45:58 p. m. [vite] (client) hmr update /src/pages/auth/Register.jsx
+9:51:42 p. m. [vite] (client) hmr update /src/pages/auth/Register.jsx
+11:14:41 p. m. [vite] (client) hmr update /src/pages/auth/Register.jsx
+11:15:17 p. m. [vite] (client) hmr update /src/pages/auth/Register.jsx
+11:19:03 p. m. [vite] (client) hmr update /src/pages/auth/Register.jsx
+11:19:31 p. m. [vite] (client) hmr update /src/pages/auth/Register.jsx

@@ -1,6 +1,17 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import GoogleAuthButton from '../../components/GoogleAuthButton';
 import '../../App.css';
+
+const filtrarNombre = (valor) => valor.replace(/[^\p{L}\p{M} .'-]/gu, '').replace(/\s{2,}/g, ' ').slice(0, 100);
+const filtrarUsuario = (valor) => valor.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 60);
+const filtrarCorreo = (valor) => valor.replace(/\s/g, '').slice(0, 75);
+const passwordDebil = (valor) => {
+  const normalizada = valor.toLowerCase();
+  return ['12345678', '87654321', 'password', 'contraseña', 'qwerty123', 'abcdefgh'].includes(normalizada)
+    || /(012345|123456|234567|345678|456789|987654|876543|765432|654321|543210)/.test(normalizada)
+    || /(.)\1{5,}/.test(normalizada);
+};
 
 export default function Register() {
   const [usuario, setUsuario] = useState('');
@@ -15,9 +26,70 @@ export default function Register() {
   // Estados para controlar el paso del código de verificación
   const [pasoVerificacion, setPasoVerificacion] = useState(false);
   const [codigoIngresado, setCodigoIngresado] = useState('');
+  const [googlePerfil, setGooglePerfil] = useState(false);
+  const [googleCredential, setGoogleCredential] = useState('');
+  const [googleNombre, setGoogleNombre] = useState('');
+  const [googleEmail, setGoogleEmail] = useState('');
+  const [googleUsuario, setGoogleUsuario] = useState('');
+  const [googleTelefono, setGoogleTelefono] = useState('');
   
   const [error, setError] = useState('');
   const navigate = useNavigate();
+
+  const guardarSesionGoogle = (data) => {
+    const favoritos = localStorage.getItem('nowstyle_favoritos');
+    localStorage.clear();
+    if (favoritos) localStorage.setItem('nowstyle_favoritos', favoritos);
+    localStorage.setItem('usuarioRol', data.rol || 'CLIENTE');
+    localStorage.setItem('authToken', data.token);
+    localStorage.setItem('usuarioNombre', data.nombreCompleto || data.usuario || data.email || 'Usuario');
+    localStorage.setItem('usuarioEmail', data.email || '');
+    localStorage.setItem('usuarioTelefono', data.telefono || 'No registrado');
+    localStorage.setItem('usuarioCuponPrimeraCompra', String(data.cuponPrimeraCompra === true));
+    if (data.id) localStorage.setItem('usuarioId', data.id);
+    if (data.foto) localStorage.setItem('usuarioFoto', data.foto);
+    navigate('/catalogo', { state: { mostrarPromoPrimeraCompra: data.cuponPrimeraCompra === true } });
+  };
+
+  const enviarCredencialGoogle = async (credential, perfil = {}) => {
+    setError('');
+    try {
+      const response = await fetch('http://localhost:8080/api/usuarios/google', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential, ...perfil }),
+      });
+      const responseBody = await response.text();
+      let data = null;
+      try {
+        data = responseBody ? JSON.parse(responseBody) : null;
+      } catch {
+        data = responseBody;
+      }
+      if (response.ok && data?.requierePerfil) {
+        setGoogleCredential(credential);
+        setGoogleNombre(filtrarNombre(data.nombreCompleto || ''));
+        setGoogleEmail(data.email || '');
+        setGooglePerfil(true);
+      } else if (response.ok && data?.token) {
+        guardarSesionGoogle(data);
+      } else {
+        setError(data?.message || (typeof data === 'string' ? data : '') || `El servidor rechazó el acceso con Google (HTTP ${response.status}).`);
+      }
+    } catch (err) {
+      console.error(err);
+      setError('No se pudo conectar con el servidor backend.');
+    }
+  };
+
+  const handleCompletarGoogle = (e) => {
+    e.preventDefault();
+    enviarCredencialGoogle(googleCredential, {
+      nombreCompleto: googleNombre,
+      usuario: googleUsuario.trim(),
+      telefono: `+57 ${googleTelefono.replace(/\D/g, '')}`,
+    });
+  };
 
   const handleSolicitarCodigo = async (e) => {
     e.preventDefault();
@@ -43,8 +115,9 @@ export default function Register() {
       setError('El celular debe tener 10 dígitos y empezar por 3.');
       return;
     }
-    if (password.trim().length < 8 || new TextEncoder().encode(password).length > 72) {
-      setError('La contraseña debe tener al menos 8 caracteres y no superar 72 bytes.');
+    if (password.trim().length < 8 || new TextEncoder().encode(password).length > 72
+        || !/\p{L}/u.test(password) || !/\d/.test(password) || passwordDebil(password)) {
+      setError('Usa una contraseña de 8 o más caracteres con letras y números. Evita secuencias como 12345678 o claves comunes.');
       return;
     }
 
@@ -120,20 +193,40 @@ export default function Register() {
           </div>
         )}
 
-        {!pasoVerificacion ? (
-          <form onSubmit={handleSolicitarCodigo} className="auth-form">
+        {googlePerfil ? (
+          <form onSubmit={handleCompletarGoogle} className="auth-form">
+            <p style={{ color: '#d4d4d8', textAlign: 'center', margin: 0 }}>Google confirmó {googleEmail}. Completa estos datos para crear tu cuenta.</p>
             <div className="auth-group">
               <label>Nombre completo</label>
-              <input type="text" value={nombreCompleto} onChange={(e) => setNombreCompleto(e.target.value)} required minLength={5} maxLength={100} placeholder="Ej: Juan Carlos Pérez" />
+              <input type="text" value={googleNombre} onChange={(e) => setGoogleNombre(filtrarNombre(e.target.value))} required minLength={5} maxLength={100} placeholder="Ej: Juan Carlos Pérez" />
             </div>
             <div className="auth-group">
               <label>Nombre de usuario</label>
-              <input type="text" value={usuario} onChange={(e) => setUsuario(e.target.value)} required minLength={4} maxLength={60} pattern="[A-Za-z0-9._-]+" placeholder="Ej: juanperez99" />
+              <input type="text" value={googleUsuario} onChange={(e) => setGoogleUsuario(filtrarUsuario(e.target.value))} required minLength={4} maxLength={60} pattern="[A-Za-z0-9._-]+" placeholder="Ej: juanperez99" />
+            </div>
+            <div className="auth-group">
+              <label>Número de celular</label>
+              <div style={{ display: 'flex', alignItems: 'center', backgroundColor: '#18181b', border: '1px solid #27272a', borderRadius: '0.5rem', overflow: 'hidden' }}>
+                <span style={{ padding: '0 0.75rem', color: '#e4e4e7', fontSize: '0.9rem', borderRight: '1px solid #27272a' }}>🇨🇴 +57</span>
+                <input type="tel" inputMode="numeric" pattern="3[0-9]{9}" maxLength="10" value={googleTelefono} onChange={(e) => setGoogleTelefono(e.target.value.replace(/\D/g, '').slice(0, 10))} required placeholder="3001234567" style={{ width: '100%', padding: '0.75rem 1rem', backgroundColor: 'transparent', border: 'none', color: '#ffffff', outline: 'none' }} />
+              </div>
+            </div>
+            <button type="submit" className="auth-button">Crear cuenta con Google</button>
+          </form>
+        ) : !pasoVerificacion ? (
+          <form onSubmit={handleSolicitarCodigo} className="auth-form">
+            <div className="auth-group">
+              <label>Nombre completo</label>
+              <input type="text" value={nombreCompleto} onChange={(e) => setNombreCompleto(filtrarNombre(e.target.value))} required minLength={5} maxLength={100} placeholder="Ej: Juan Carlos Pérez" />
+            </div>
+            <div className="auth-group">
+              <label>Nombre de usuario</label>
+              <input type="text" value={usuario} onChange={(e) => setUsuario(filtrarUsuario(e.target.value))} required minLength={4} maxLength={60} pattern="[A-Za-z0-9._-]+" placeholder="Ej: juanperez99" />
             </div>
 
             <div className="auth-group">
               <label>Correo Electrónico (Gmail)</label>
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required maxLength={75} placeholder="tucorreo@gmail.com" />
+              <input type="email" value={email} onChange={(e) => setEmail(filtrarCorreo(e.target.value).toLowerCase())} required maxLength={75} placeholder="tucorreo@gmail.com" />
             </div>
 
             <div className="auth-group">
@@ -154,7 +247,7 @@ export default function Register() {
                   required 
                   minLength={8}
                   maxLength={72}
-                  placeholder="Mínimo 8 caracteres" 
+                  placeholder="Mínimo 8 caracteres, letras y números"
                   style={{ width: '100%', padding: '0.75rem 1rem', backgroundColor: 'transparent', border: 'none', color: '#ffffff', outline: 'none' }}
                 />
                 <button
@@ -177,6 +270,13 @@ export default function Register() {
             </div>
             <button type="submit" className="auth-button">Confirmar Registro</button>
           </form>
+        )}
+
+        {!pasoVerificacion && !googlePerfil && (
+          <>
+            <p style={{ color: '#a1a1aa', textAlign: 'center', margin: '1rem 0 0' }}>o regístrate con</p>
+            <GoogleAuthButton onCredential={(credential) => enviarCredencialGoogle(credential)} />
+          </>
         )}
 
         <div className="auth-footer">

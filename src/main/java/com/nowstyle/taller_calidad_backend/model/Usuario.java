@@ -20,6 +20,8 @@ public class Usuario {
     private String nombreCompleto;
 
     private String email;
+    @Column(name = "google_subject", unique = true)
+    private String googleSubject;
     private String telefono;
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String password;
@@ -107,6 +109,9 @@ public class Usuario {
     public void setEmail(String email) {
         this.email = email;
     }
+
+    public String getGoogleSubject() { return googleSubject; }
+    public void setGoogleSubject(String googleSubject) { this.googleSubject = googleSubject; }
 
     public String getTelefono() {
         return telefono;

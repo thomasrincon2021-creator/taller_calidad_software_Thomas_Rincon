@@ -36,3 +36,4 @@ out/
 ### VS Code ###
 .vscode/
 .gradle-user-home/
+frontend/.env

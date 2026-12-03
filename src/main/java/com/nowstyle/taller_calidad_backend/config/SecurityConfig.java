@@ -19,7 +19,7 @@ public class SecurityConfig {
             .formLogin(form -> form.disable())
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/usuarios/registro", "/api/usuarios/verificar-registro", "/api/usuarios/login", "/api/usuarios/recuperar-password", "/api/usuarios/actualizar-password", "/api/pagos/notificaciones").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/usuarios/registro", "/api/usuarios/verificar-registro", "/api/usuarios/login", "/api/usuarios/google", "/api/usuarios/recuperar-password", "/api/usuarios/actualizar-password", "/api/pagos/notificaciones").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/productos").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/usuarios").hasRole("ADMIN")
                 .requestMatchers("/api/actividad/**").hasRole("ADMIN")

@@ -18,6 +18,7 @@ public class AuthorizationInterceptor implements HandlerInterceptor {
         String path=req.getRequestURI(), method=req.getMethod();
         if (HttpMethod.OPTIONS.matches(method)) return true;
         if (!path.startsWith("/api/")) return true;
+        if (HttpMethod.POST.matches(method) && path.equals("/api/usuarios/google")) return true;
         if (path.startsWith("/api/usuarios/") && (path.endsWith("/registro") || path.endsWith("/verificar-registro") || path.endsWith("/login") || path.endsWith("/recuperar-password") || path.endsWith("/actualizar-password"))) return true;
         if (path.equals("/api/pagos/notificaciones")) return true;
         if (path.equals("/api/productos") && HttpMethod.GET.matches(method)) return true;
