@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { obtenerProductos } from '../../services/productoService';
 
@@ -62,8 +62,11 @@ export default function Catalogo() {
     const [direccion, setDireccion] = useState('');
     const [nombreDestinatario, setNombreDestinatario] = useState(() => localStorage.getItem('usuarioNombre') || '');
     const [telefonoEnvio, setTelefonoEnvio] = useState(() => localStorage.getItem('usuarioTelefono') || '');
+    const telefonoEnvioInputRef = useRef(null);
     const [documentoEnvio, setDocumentoEnvio] = useState('');
     const [envioModal, setEnvioModal] = useState(false);
+    const [metodoPagoDemo, setMetodoPagoDemo] = useState('TARJETA');
+    const [datosPagoDemo, setDatosPagoDemo] = useState({ nombreTarjeta: '', numeroTarjeta: '', vencimiento: '', cvv: '', telefonoNequi: '', codigoNequi: '' });
     const [departamentoEnvio, setDepartamentoEnvio] = useState('');
     const [ciudadOtra, setCiudadOtra] = useState('');
     const [barrioEnvio, setBarrioEnvio] = useState('');
@@ -556,12 +559,13 @@ export default function Catalogo() {
     // 4. Función finalizarCompra depurada
     const finalizarCompra = async () => {
         setErrorCheckout('');
+        const telefonoEntrega = String(telefonoEnvioInputRef.current?.value ?? telefonoEnvio ?? '').replace(/\D/g, '');
         if (nombreDestinatario.trim().length < 3) {
             alert("Escribe el nombre de la persona que recibirá el pedido.");
             return;
         }
-        if (telefonoEnvio.replace(/\D/g, '').length < 10) {
-            alert("Escribe un teléfono válido de al menos 10 dígitos.");
+        if (telefonoEntrega.length < 10 || telefonoEntrega.length > 15) {
+            alert(`El teléfono de entrega debe tener entre 10 y 15 dígitos. El formulario está leyendo ${telefonoEntrega.length}.`);
             return;
         }
         if (!barrioEnvio.trim() || !direccion.trim()) {
@@ -572,6 +576,18 @@ export default function Catalogo() {
             alert("Completa el departamento y la ciudad de destino.");
             return;
         }
+        if (metodoPagoDemo === 'TARJETA') {
+            if (datosPagoDemo.nombreTarjeta.trim().length < 3 || datosPagoDemo.numeroTarjeta.replace(/\D/g, '').length !== 16
+                || !/^(0[1-9]|1[0-2])\/[0-9]{2}$/.test(datosPagoDemo.vencimiento)
+                || !/^[0-9]{3,4}$/.test(datosPagoDemo.cvv)) {
+                setErrorCheckout('Completa los datos ficticios de la tarjeta: nombre, 16 dígitos, vencimiento MM/AA y CVV de 3 o 4 dígitos.');
+                return;
+            }
+        } else if (metodoPagoDemo === 'NEQUI'
+            && (datosPagoDemo.telefonoNequi.replace(/\D/g, '').length !== 10 || !/^[0-9]{6}$/.test(datosPagoDemo.codigoNequi))) {
+            setErrorCheckout('Ingresa un celular ficticio de 10 dígitos y un código de prueba de 6 dígitos para Nequi.');
+            return;
+        }
 
         const ordenDTO = {
             usuarioEmail: emailUsuario,
@@ -580,7 +596,7 @@ export default function Catalogo() {
             departamentoEnvio: ciudadEnvio === 'bogota' ? 'Bogotá D.C.' : departamentoEnvio.trim(),
             tipoEnvio: ciudadEnvio === 'bogota' ? 'BOGOTA' : 'OTRA_CIUDAD',
             nombreDestinatario: nombreDestinatario.trim(),
-            telefonoEnvio: telefonoEnvio.trim(),
+            telefonoEnvio: telefonoEntrega,
             documentoEnvio: documentoEnvio.trim(),
             barrioEnvio: barrioEnvio.trim(),
             indicacionesEnvio: indicacionesEnvio.trim(),
@@ -589,6 +605,8 @@ export default function Catalogo() {
             costoEnvio: costoEnvio,
             total: totalFinal,
             cupon: cupon,
+            metodoPago: metodoPagoDemo,
+            simulacion: true,
             mensajePedido: construirMensajePedido(),
             items: carrito.map(item => {
                 const precioBase = Number(item.precio) || 0;
@@ -609,6 +627,7 @@ export default function Catalogo() {
         };
 
         try {
+            setEnvioModal(false);
             const response = await fetch('http://localhost:8080/api/pagos/crear-preferencia', {
                 method: 'POST',
                 headers: {
@@ -642,6 +661,7 @@ export default function Catalogo() {
                 setCarrito([]);
                 setCarritoAbierto(false);
                 setCompraExitosa(data);
+                setDatosPagoDemo({ nombreTarjeta: '', numeroTarjeta: '', vencimiento: '', cvv: '', telefonoNequi: '', codigoNequi: '' });
             } else {
                 throw new Error('El backend todavía no está en modo simulado. Reinícialo y vuelve a intentar.');
             }
@@ -650,6 +670,7 @@ export default function Catalogo() {
             setErrorCheckout(error instanceof TypeError
                 ? 'No se pudo conectar con el servidor. Verifica que el backend y MySQL estén iniciados.'
                 : error.message);
+            setEnvioModal(true);
         }
     };
 
@@ -1203,12 +1224,51 @@ export default function Catalogo() {
                     </form> : <p style={{ color: '#a1a1aa', borderTop: '1px solid #27272a', paddingTop: '1rem', marginBottom: 0 }}>Inicia sesión como cliente para escribir una opinión verificada.</p>}
                 </section>
             </div>}
-            {envioModal && <div role="dialog" aria-modal="true" aria-labelledby="envio-titulo" style={{ position: 'fixed', inset: 0, zIndex: 9000, background: 'rgba(0,0,0,.82)', display: 'grid', placeItems: 'center', padding: '1rem', overflowY: 'auto' }}><section className="shipping-panel" style={{ width: 'min(620px, 100%)', background: '#111113', border: '1px solid #333', borderRadius: '1rem', padding: '1.5rem', display: 'grid', gap: '.7rem' }}><h2 id="envio-titulo" style={{ margin: 0 }}>Datos para el envío</h2><label>Ciudad de destino<select value={ciudadEnvio} onChange={e=>setCiudadEnvio(e.target.value)}><option value="bogota">Bogotá D.C. · $6.000</option><option value="nacional">Otra ciudad · $12.000</option></select></label>{ciudadEnvio==='nacional'&&<><input placeholder="Departamento" value={departamentoEnvio} onChange={e=>setDepartamentoEnvio(e.target.value)} /><input placeholder="Ciudad o municipio" value={ciudadOtra} onChange={e=>setCiudadOtra(e.target.value)} /></>}<input placeholder="Nombre completo de quien recibe" value={nombreDestinatario} onChange={e=>setNombreDestinatario(e.target.value)} /><input type="tel" placeholder="Teléfono" value={telefonoEnvio} onChange={e=>setTelefonoEnvio(e.target.value)} /><input placeholder="Documento de identidad" value={documentoEnvio} onChange={e=>setDocumentoEnvio(e.target.value.replace(/[^0-9]/g,''))} /><input placeholder="Barrio o sector" value={barrioEnvio} onChange={e=>setBarrioEnvio(e.target.value)} /><input placeholder="Dirección completa" value={direccion} onChange={e=>setDireccion(e.target.value)} /><input placeholder="Indicaciones adicionales (opcional)" value={indicacionesEnvio} onChange={e=>setIndicacionesEnvio(e.target.value)} /><div style={{display:'flex',gap:'.75rem',justifyContent:'flex-end'}}><button className="shipping-cancel" onClick={()=>setEnvioModal(false)}>Cancelar</button><button onClick={()=>{setEnvioModal(false);finalizarCompra();}} style={{background:'#dc2626',color:'white',padding:'.7rem 1rem',border:0,borderRadius:'.4rem'}}>Confirmar compra</button></div></section></div>}
+            {envioModal && <div role="dialog" aria-modal="true" aria-labelledby="envio-titulo" style={{ position: 'fixed', inset: 0, zIndex: 9000, background: 'rgba(0,0,0,.82)', display: 'grid', placeItems: 'center', padding: '1rem', overflowY: 'auto' }}>
+                <section className="shipping-panel" style={{ width: 'min(620px, 100%)', maxHeight: '92vh', overflowY: 'auto', background: '#111113', border: '1px solid #333', borderRadius: '1rem', padding: '1.5rem', display: 'grid', gap: '.7rem' }}>
+                    <h2 id="envio-titulo" style={{ margin: 0 }}>Datos para el envío</h2>
+                    <label>Ciudad de destino<select value={ciudadEnvio} onChange={e => setCiudadEnvio(e.target.value)}><option value="bogota">Bogotá D.C. · $6.000</option><option value="nacional">Otra ciudad · $12.000</option></select></label>
+                    {ciudadEnvio === 'nacional' && <><input placeholder="Departamento" value={departamentoEnvio} onChange={e => setDepartamentoEnvio(e.target.value)} /><input placeholder="Ciudad o municipio" value={ciudadOtra} onChange={e => setCiudadOtra(e.target.value)} /></>}
+                    <input placeholder="Nombre completo de quien recibe" value={nombreDestinatario} onChange={e => setNombreDestinatario(e.target.value)} />
+                    <label htmlFor="telefono-entrega" style={{ display: 'grid', gap: '.35rem' }}>
+                        Teléfono de entrega · {String(telefonoEnvio || '').replace(/\D/g, '').length}/10 dígitos
+                        <input id="telefono-entrega" ref={telefonoEnvioInputRef} aria-label="Teléfono de entrega" type="tel" inputMode="numeric" autoComplete="off" maxLength={15} placeholder="Escribe aquí los 10 dígitos del teléfono de entrega" value={telefonoEnvio} onChange={e => setTelefonoEnvio(e.target.value.replace(/\D/g, '').slice(0, 15))} />
+                    </label>
+                    <input placeholder="Documento de identidad" value={documentoEnvio} onChange={e => setDocumentoEnvio(e.target.value.replace(/[^0-9]/g, ''))} />
+                    <input placeholder="Barrio o sector" value={barrioEnvio} onChange={e => setBarrioEnvio(e.target.value)} />
+                    <input placeholder="Dirección completa" value={direccion} onChange={e => setDireccion(e.target.value)} />
+                    <input placeholder="Indicaciones adicionales (opcional)" value={indicacionesEnvio} onChange={e => setIndicacionesEnvio(e.target.value)} />
+                    <h3 style={{ margin: '12px 0 0' }}>Método de pago simulado</h3>
+                    <p style={{ margin: 0, color: '#fcd34d', fontSize: 13 }}>Usa datos inventados. No escribas datos reales de tarjeta, claves ni PIN. Esta compra es una simulación.</p>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                        <button type="button" onClick={() => setMetodoPagoDemo('TARJETA')} style={{ padding: 11, borderRadius: 8, border: metodoPagoDemo === 'TARJETA' ? '2px solid #dc2626' : '1px solid #444', background: '#09090b', color: '#fff' }}>💳 Tarjeta de prueba</button>
+                        <button type="button" onClick={() => setMetodoPagoDemo('NEQUI')} style={{ padding: 11, borderRadius: 8, border: metodoPagoDemo === 'NEQUI' ? '2px solid #dc2626' : '1px solid #444', background: '#09090b', color: '#fff' }}>📱 Nequi simulado</button>
+                    </div>
+                    {metodoPagoDemo === 'TARJETA' ? <>
+                        <input aria-label="Nombre ficticio de la tarjeta" autoComplete="off" placeholder="Nombre ficticio en la tarjeta" value={datosPagoDemo.nombreTarjeta} onChange={e => setDatosPagoDemo(actual => ({ ...actual, nombreTarjeta: e.target.value }))} />
+                        <input aria-label="Número ficticio de tarjeta" autoComplete="off" inputMode="numeric" maxLength={19} placeholder="0000 0000 0000 0000" value={datosPagoDemo.numeroTarjeta} onChange={e => setDatosPagoDemo(actual => ({ ...actual, numeroTarjeta: e.target.value.replace(/\D/g, '').slice(0, 16) }))} />
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                            <input aria-label="Vencimiento ficticio" autoComplete="off" placeholder="Vencimiento MM/AA" maxLength={5} value={datosPagoDemo.vencimiento} onChange={e => setDatosPagoDemo(actual => ({ ...actual, vencimiento: e.target.value.replace(/[^0-9/]/g, '').slice(0, 5) }))} />
+                            <input aria-label="CVV ficticio" autoComplete="off" inputMode="numeric" placeholder="CVV ficticio" maxLength={4} value={datosPagoDemo.cvv} onChange={e => setDatosPagoDemo(actual => ({ ...actual, cvv: e.target.value.replace(/\D/g, '').slice(0, 4) }))} />
+                        </div>
+                    </> : <>
+                        <input aria-label="Celular ficticio de Nequi" autoComplete="off" type="tel" inputMode="numeric" maxLength={10} placeholder="Celular ficticio (10 dígitos)" value={datosPagoDemo.telefonoNequi} onChange={e => setDatosPagoDemo(actual => ({ ...actual, telefonoNequi: e.target.value.replace(/\D/g, '').slice(0, 10) }))} />
+                        <input aria-label="Código ficticio de confirmación" autoComplete="off" inputMode="numeric" maxLength={6} placeholder="Código de confirmación ficticio (6 dígitos)" value={datosPagoDemo.codigoNequi} onChange={e => setDatosPagoDemo(actual => ({ ...actual, codigoNequi: e.target.value.replace(/\D/g, '').slice(0, 6) }))} />
+                        <small style={{ color: '#a1a1aa' }}>La simulación nunca solicita tu clave o PIN de Nequi.</small>
+                    </>}
+                    {errorCheckout && <p role="alert" style={{ color: '#fecaca', background: '#450a0a', padding: '.7rem', borderRadius: '.5rem', fontSize: '.8rem', margin: 0 }}>{errorCheckout}</p>}
+                    <div style={{ display: 'flex', gap: '.75rem', justifyContent: 'flex-end', marginTop: 8 }}>
+                        <button className="shipping-cancel" onClick={() => setEnvioModal(false)}>Cancelar</button>
+                        <button onClick={finalizarCompra} style={{ background: '#dc2626', color: 'white', padding: '.7rem 1rem', border: 0, borderRadius: '.4rem', fontWeight: 800 }}>Simular compra · ${totalFinal.toLocaleString('es-CO')} COP</button>
+                    </div>
+                </section>
+            </div>}
             {compraExitosa && <div role="dialog" aria-modal="true" aria-labelledby="compra-exitosa-titulo" style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,.82)', display: 'grid', placeItems: 'center', padding: '1rem' }}>
                 <section style={{ width: 'min(560px, 100%)', textAlign: 'center', background: '#111113', border: '1px solid #27272a', borderRadius: '1.2rem', padding: 'clamp(2rem, 7vw, 3.5rem)', boxShadow: '0 25px 90px #000' }}>
                     <div style={{ margin: '0 auto 1.2rem', width: 76, height: 76, borderRadius: '50%', display: 'grid', placeItems: 'center', background: '#14532d', color: '#86efac', fontSize: '2.8rem', fontWeight: 900 }}>✓</div>
-                    <h1 id="compra-exitosa-titulo" style={{ margin: '0 0 .7rem', fontSize: 'clamp(1.8rem, 6vw, 2.6rem)', color: '#fff' }}>¡COMPRA REALIZADA CON ÉXITO!</h1>
-                    <p style={{ color: '#d4d4d8', lineHeight: 1.6 }}>Tu pedido #{compraExitosa.pedidoId} fue aprobado.</p>
+                    <h1 id="compra-exitosa-titulo" style={{ margin: '0 0 .7rem', fontSize: 'clamp(1.8rem, 6vw, 2.6rem)', color: '#fff' }}>¡COMPRA SIMULADA APROBADA!</h1>
+                    <p style={{ color: '#d4d4d8', lineHeight: 1.6 }}>Tu pedido #{compraExitosa.pedidoId} fue aprobado en modo demostración. No se hizo ningún cobro real.</p>
+                    <p style={{ color: '#a1a1aa' }}>Método elegido: {metodoPagoDemo === 'NEQUI' ? 'Nequi simulado' : 'Tarjeta de prueba'}</p>
                     <p style={{ color: compraExitosa.comprobanteEnviado ? '#86efac' : '#fcd34d', lineHeight: 1.5 }}>{compraExitosa.comprobanteEnviado ? `Enviamos el comprobante a ${emailUsuario}.` : `Pedido confirmado. No pudimos enviar el correo a ${emailUsuario}; verifica la configuración SMTP.`}</p>
                     <button onClick={() => setCompraExitosa(null)} style={{ marginTop: '1rem', background: '#dc2626', color: 'white', border: 0, borderRadius: '.6rem', padding: '.85rem 1.6rem', fontWeight: 800, cursor: 'pointer' }}>CONTINUAR COMPRANDO</button>
                 </section>

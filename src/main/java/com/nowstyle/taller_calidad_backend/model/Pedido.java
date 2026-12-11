@@ -38,6 +38,7 @@ public class Pedido {
     private String estado = "PENDIENTE";
     private String mercadoPagoId;
     private String modoPago;
+    private String metodoPago;
 
     private LocalDateTime fecha =
             LocalDateTime.now(ZoneId.of("America/Bogota"));

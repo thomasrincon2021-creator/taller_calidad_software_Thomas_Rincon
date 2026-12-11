@@ -128,6 +128,7 @@ public class PagoController {
         private String barrioEnvio;
         private String indicacionesEnvio;
         private String tipoEnvio;
+        private String metodoPago;
         private Double subtotal;
         private Double descuentoAplicado;
         private Double costoEnvio;
@@ -705,6 +706,7 @@ public class PagoController {
         pedido.setBarrioEnvio(datos.barrioEnvio);
         pedido.setIndicacionesEnvio(datos.indicacionesEnvio);
         pedido.setTipoEnvio(datos.tipoEnvio);
+        pedido.setMetodoPago(datos.metodoPago);
         pedido.setSubtotal(datos.subtotal);
         pedido.setDescuento(datos.descuentoAplicado);
         pedido.setCostoEnvio(datos.costoEnvio);
@@ -845,6 +847,9 @@ public class PagoController {
                 );
 
             String tipoEnvio=obtenerTexto(ordenData,"tipoEnvio").toUpperCase();
+            String metodoPago=obtenerTexto(ordenData,"metodoPago").toUpperCase();
+            if (!"TARJETA".equals(metodoPago) && !"NEQUI".equals(metodoPago))
+                throw new IllegalStateException("Selecciona tarjeta o Nequi para la simulación.");
             String departamentoEnvio=obtenerTexto(ordenData,"departamentoEnvio");
             String nombreDestinatario=obtenerTexto(ordenData,"nombreDestinatario");
             String telefonoEnvio=obtenerTexto(ordenData,"telefonoEnvio");
@@ -919,6 +924,8 @@ public class PagoController {
 
             boolean demo = "demo".equalsIgnoreCase(paymentMode);
             if (!demo && !"real".equalsIgnoreCase(paymentMode)) throw new IllegalStateException("PAYMENT_MODE debe ser demo o real.");
+            if (Boolean.TRUE.equals(ordenData.get("simulacion")) && !demo)
+                throw new IllegalStateException("Este formulario solo funciona con pagos simulados. Configura PAYMENT_MODE=demo.");
             if (!demo && (mercadoPagoAccessToken == null || mercadoPagoAccessToken.isBlank())) throw new IllegalStateException("Configura MERCADOPAGO_ACCESS_TOKEN para habilitar pagos reales.");
             if (!demo && (notificationUrl == null || !notificationUrl.startsWith("https://"))) throw new IllegalStateException("Configura MERCADOPAGO_NOTIFICATION_URL con una URL HTTPS pública para recibir la confirmación del pago.");
 
@@ -932,6 +939,7 @@ public class PagoController {
             datosPedido.direccionEnvio = direccionEnvio;
             datosPedido.ciudadEnvio = ciudadEnvio;
             datosPedido.tipoEnvio = tipoEnvio;
+            datosPedido.metodoPago = metodoPago;
             datosPedido.departamentoEnvio = departamentoEnvio;
             datosPedido.nombreDestinatario = nombreDestinatario;
             datosPedido.telefonoEnvio = telefonoEnvio;
